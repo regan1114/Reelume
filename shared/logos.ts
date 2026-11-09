@@ -11,9 +11,9 @@ export function logoPosition(p:Project,m:Media,c:Pick<Clip,'x'|'y'|'scale'>):Log
  return 'custom';
 }
 export function addLogo(p:Project,m:Media,transform:Pick<Clip,'x'|'y'|'scale'>){
- if(m.kind!=='image'||m.missing||!p.logoMediaIds.includes(m.id))throw new Error('請先匯入可讀取的 Logo 圖片');
+ if(m.kind!=='image'||m.missing||(!p.logoMediaIds.includes(m.id)&&!m.reusableLogo))throw new Error('請先匯入可讀取的 Logo 圖片');
  let track=p.tracks.find(t=>t.name==='Logo'&&t.kind==='video'&&!t.locked&&!t.hidden);
  if(!track){if(p.tracks.length>=32)throw new Error('已達 32 條軌道上限，請先整理軌道');track={id:uid(),name:'Logo',kind:'video',hidden:false,muted:false,locked:false};}
  const c=makeClip({kind:'image',logo:true,mediaId:m.id,trackId:track.id,start:0,duration:endFrame(p)||p.fps*5,name:`Logo · ${m.name}`,...transform});
- return {project:insertTimedClips({...p,tracks:[track,...p.tracks.filter(t=>t.id!==track.id)]},[c]),clipId:c.id};
+ return {project:insertTimedClips({...p,logoMediaIds:[...new Set([...p.logoMediaIds,m.id])],mediaIds:[...new Set([...p.mediaIds,m.id])],tracks:[track,...p.tracks.filter(t=>t.id!==track.id)]},[c]),clipId:c.id};
 }

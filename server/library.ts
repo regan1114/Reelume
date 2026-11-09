@@ -17,7 +17,11 @@ export class Library {
   constructor(public root:string){}
   async init(){await fs.mkdir(path.join(this.root,'cache'),{recursive:true});await fs.mkdir(path.join(this.root,'media'),{recursive:true});try {this.records=JSON.parse(await fs.readFile(path.join(this.root,'library.json'),'utf8'));}catch(e:any){if(e.code!=='ENOENT')throw e;}for(const m of this.records){m.missing=!(await fs.stat(m.path).catch(()=>null));if(m.proxyStatus==='processing'||m.proxyStatus==='queued')m.proxyStatus='error';}this.derive(this.records.filter(m=>!m.missing&&m.waveform?.length!==waveformBinCount(m.duration)));}
   async refresh(){await Promise.all(this.records.map(async m=>{const file=m.path;const missing=!(await fs.stat(file).catch(()=>null))?.isFile();if(m.path===file)m.missing=missing;}));return this.list();}
-  list(){return this.records.map(({path:_,owned:__,...m})=>m);}
+  list(){return this.records.map(({path:file,owned,...m})=>{
+    // Imported and restored logos already live in this managed folder, including older libraries.
+    const parts=path.relative(path.join(this.root,'projects'),file).split(path.sep);
+    return {...m,reusableLogo:owned&&m.kind==='image'&&parts.length===3&&/^[0-9a-f-]{36}$/i.test(parts[0])&&parts[1]==='logos'};
+  });}
   get(id:string){const record=this.records.find(m=>m.id===id);if(!record)throw new Error('素材不存在');return record;}
   save(){this.chain=this.chain.catch(()=>{}).then(()=>atomicJson(path.join(this.root,'library.json'),this.records));return this.chain;}
   async import(file:string,owned=false,name=path.basename(file)){

@@ -9,7 +9,7 @@ export default function LogoPanel({project,media,selected,onImport,onAdd,onChang
  const [customId,setCustomId]=useState<string>();
  useEffect(()=>{if(selected?.logo){setChoice(selected.mediaId);setCustomId(undefined);}},[selected?.id]);
  const input=useRef<HTMLInputElement>(null),[busy,setBusy]=useState(false),[choice,setChoice]=useState<string>(),[position,setPosition]=useState<LogoPosition>('top-right'),[value,setValue]=useState<Transform>({x:0,y:0,scale:.15});
- const logos=media.filter(m=>project.logoMediaIds.includes(m.id));
+ const logos=media.filter(m=>(project.logoMediaIds.includes(m.id)||m.reusableLogo));
  const clip=selected?.logo&&(!choice||choice===selected.mediaId)?selected:undefined;
  const logo=logos.find(m=>m.id===(clip?.mediaId??choice))??logos[0];
  const transform=clip??value,currentPosition=clip&&logo?(customId===clip.id?'custom':logoPosition(project,logo,clip)):position;
@@ -19,7 +19,7 @@ export default function LogoPanel({project,media,selected,onImport,onAdd,onChang
  const place=(next:LogoPosition)=>{setPosition(next);setCustomId(next==='custom'?clip?.id:undefined);if(!logo)return;change(next==='custom'?current:logoPlacement(project,logo,next,transform.scale));};
  return <div className="logo-panel"><input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;setBusy(true);try{setChoice(await onImport(file));}catch(error){onError(error);}finally{setBusy(false);}}}/>
  <button className="wide-button primary-soft" disabled={busy} onClick={()=>input.current?.click()}><Upload size={16}/>{busy?'正在匯入 Logo…':'匯入 Logo'}</button>
- <p className="field-note">PNG、JPG、WebP；建議使用透明背景 PNG。匯入後會保存專案副本，重新開啟可直接使用。</p>
+ <p className="field-note">PNG、JPG、WebP；建議使用透明背景 PNG。匯入一次即可在其他專案選用。</p>
  <div className="logo-list">{logos.map(m=><button key={m.id} aria-label={`選擇 Logo ${m.name}`} aria-pressed={logo?.id===m.id} className={logo?.id===m.id?'chosen':''} onClick={()=>setChoice(m.id)}><img src={`/media/${m.id}/original`} alt=""/><span>{m.name}</span></button>)}</div>
  {!logo?<p className="selection-note">匯入你的 Logo，放到影片上。</p>:<>
  <div className="section-label">Logo 位置{clip?' · 編輯所選片段':''}</div>
