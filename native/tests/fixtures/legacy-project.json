@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "id": "fd5f3f61-36c4-412c-9384-4a115c54cff6",
+  "name": "相容性測試",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "background": "#101418",
+  "tracks": [
+    {
+      "id": "text",
+      "name": "文字與字幕",
+      "kind": "text",
+      "muted": false,
+      "hidden": false,
+      "locked": false
+    },
+    {
+      "id": "main",
+      "name": "影片與圖片",
+      "kind": "video",
+      "muted": false,
+      "hidden": false,
+      "locked": false
+    },
+    {
+      "id": "music",
+      "name": "人聲與音樂",
+      "kind": "audio",
+      "muted": false,
+      "hidden": false,
+      "locked": false
+    }
+  ],
+  "clips": [
+    {
+      "id": "6f1e9a93-e018-4de7-9eea-f1693c979757",
+      "trackId": "text",
+      "kind": "text",
+      "name": "文字",
+      "start": 30,
+      "duration": 90,
+      "sourceIn": 0,
+      "speed": 1,
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "rotation": 0,
+      "opacity": 1,
+      "flipX": false,
+      "flipY": false,
+      "fit": "contain",
+      "crop": 0,
+      "volume": 1,
+      "fadeIn": 0,
+      "fadeOut": 0,
+      "audioFadeIn": 0,
+      "audioFadeOut": 0,
+      "brightness": 0,
+      "contrast": 1,
+      "saturation": 1,
+      "blur": 0,
+      "chroma": false,
+      "chromaColor": "#00ff00",
+      "chromaSimilarity": 0.15,
+      "denoise": false,
+      "text": "繁體字幕測試",
+      "fontId": "notosanstc",
+      "fontSize": 96,
+      "color": "#ffffff",
+      "textOutline": 3,
+      "karaoke": {
+        "enabled": true,
+        "color": "#ffe27a",
+        "words": [
+          {
+            "text": "繁體字幕測試",
+            "start": 0,
+            "end": 90
+          }
+        ],
+        "offset": 0,
+        "source": "manual"
+      },
+      "shape": "rectangle",
+      "keyframes": []
+    }
+  ],
+  "mediaIds": [],
+  "logoMediaIds": [],
+  "effects": {
+    "enabled": [],
+    "intensity": 0.7,
+    "speed": 1,
+    "density": 1,
+    "color": "#a5e6cf",
+    "quality": "standard",
+    "spectrum": {
+      "mode": "bars",
+      "x": 0.5,
+      "y": 0.8,
+      "scale": 0.8
+    },
+    "mirrorAxis": "horizontal",
+    "kaleidoscopeSegments": 6,
+    "seed": 42,
+    "perEffect": {}
+  },
+  "markers": [],
+  "updatedAt": "2026-11-10T11:15:59.137Z"
+}
