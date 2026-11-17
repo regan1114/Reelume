@@ -1,0 +1,242 @@
+[
+  {
+    "id": "nostalgic",
+    "name": "懷舊濾鏡",
+    "detail": "暖棕色調、底片刮痕與金色微塵",
+    "group": "氛圍"
+  },
+  {
+    "id": "sakura",
+    "name": "櫻花",
+    "detail": "粉色花瓣隨風飄落",
+    "group": "氛圍"
+  },
+  {
+    "id": "rain",
+    "name": "雨絲",
+    "detail": "細長雨線斜落",
+    "group": "氛圍"
+  },
+  {
+    "id": "elven",
+    "name": "精靈粒子",
+    "detail": "發光的注音符號緩緩浮起",
+    "group": "氛圍"
+  },
+  {
+    "id": "fireflies",
+    "name": "螢火蟲",
+    "detail": "忽明忽暗的金色光點",
+    "group": "氛圍"
+  },
+  {
+    "id": "snow",
+    "name": "飄雪",
+    "detail": "輕柔的白色雪花",
+    "group": "氛圍"
+  },
+  {
+    "id": "bokeh",
+    "name": "散景",
+    "detail": "遠近交錯的柔光光斑",
+    "group": "光影"
+  },
+  {
+    "id": "vignette",
+    "name": "暗角",
+    "detail": "收暗四周，聚焦畫面中央",
+    "group": "光影"
+  },
+  {
+    "id": "lightLeak",
+    "name": "漏光",
+    "detail": "週期掠過的暖色光帶",
+    "group": "光影"
+  },
+  {
+    "id": "fog",
+    "name": "霧氣",
+    "detail": "畫面下方緩慢流動的薄霧",
+    "group": "光影"
+  },
+  {
+    "id": "aurora",
+    "name": "極光",
+    "detail": "青紫交織的流動光幕",
+    "group": "光影"
+  },
+  {
+    "id": "ambilight",
+    "name": "環境光暈",
+    "detail": "隨音樂強弱呼吸的邊緣光暈",
+    "group": "光影"
+  },
+  {
+    "id": "strobe",
+    "name": "節奏閃光",
+    "detail": "音樂重拍觸發柔和閃光",
+    "group": "節奏"
+  },
+  {
+    "id": "glitch",
+    "name": "節奏色偏",
+    "detail": "重拍時紅青色通道錯位",
+    "group": "節奏"
+  },
+  {
+    "id": "fireworks",
+    "name": "節奏煙火",
+    "detail": "重拍觸發煙火與彩帶",
+    "group": "節奏"
+  },
+  {
+    "id": "punch",
+    "name": "節奏震動",
+    "detail": "重拍觸發短促震動與推近",
+    "group": "節奏"
+  },
+  {
+    "id": "spectrum",
+    "name": "音樂頻譜",
+    "detail": "真實頻率分析：直條、環形、波形",
+    "group": "節奏"
+  },
+  {
+    "id": "bloom",
+    "name": "柔光 Bloom",
+    "detail": "讓亮部散出柔和光芒",
+    "group": "光影"
+  },
+  {
+    "id": "lightSweep",
+    "name": "光線掃過",
+    "detail": "一道光緩緩掠過畫面",
+    "group": "光影"
+  },
+  {
+    "id": "leaves",
+    "name": "落葉",
+    "detail": "暖色葉片隨風翻轉飄落",
+    "group": "氛圍"
+  },
+  {
+    "id": "dandelion",
+    "name": "蒲公英",
+    "detail": "輕盈的白色絨毛在風中飄散",
+    "group": "氛圍"
+  },
+  {
+    "id": "embers",
+    "name": "火星／餘燼",
+    "detail": "橘紅色火星向上飄起",
+    "group": "氛圍"
+  },
+  {
+    "id": "stars",
+    "name": "星空／流星",
+    "detail": "閃爍星點與週期劃過的流星",
+    "group": "氛圍"
+  },
+  {
+    "id": "vhs",
+    "name": "VHS 錄影帶",
+    "detail": "掃描線、磁帶抖動與色彩滲漏",
+    "group": "畫面"
+  },
+  {
+    "id": "ripple",
+    "name": "節奏波紋",
+    "detail": "重拍向外擴散光圈",
+    "group": "節奏"
+  },
+  {
+    "id": "kaleidoscope",
+    "name": "萬花筒",
+    "detail": "緩慢旋轉的對稱圖案",
+    "group": "畫面"
+  },
+  {
+    "id": "mirror",
+    "name": "鏡像",
+    "detail": "左右、上下或四向反射",
+    "group": "畫面"
+  },
+  {
+    "id": "raindrops",
+    "name": "雨滴玻璃",
+    "detail": "滑落的雨珠與局部光學折射",
+    "group": "畫面"
+  },
+  {
+    "id": "bubbles",
+    "name": "泡泡",
+    "detail": "透明泡泡緩緩上升，帶有柔和反光",
+    "group": "氛圍"
+  },
+  {
+    "id": "hearts",
+    "name": "漂浮愛心",
+    "detail": "輕盈愛心向上飄散",
+    "group": "氛圍"
+  },
+  {
+    "id": "butterflies",
+    "name": "蝴蝶",
+    "detail": "彩色蝴蝶振翅穿過畫面",
+    "group": "氛圍"
+  },
+  {
+    "id": "confetti",
+    "name": "彩色紙花",
+    "detail": "持續飄落與翻轉的慶祝紙花",
+    "group": "氛圍"
+  },
+  {
+    "id": "ribbons",
+    "name": "流動絲帶",
+    "detail": "柔和彩帶以波浪流動",
+    "group": "光影"
+  },
+  {
+    "id": "sunRays",
+    "name": "晨光射線",
+    "detail": "從上方斜灑下的溫暖光束",
+    "group": "光影"
+  },
+  {
+    "id": "starbursts",
+    "name": "十字星芒",
+    "detail": "明亮十字光斑緩緩閃耀",
+    "group": "光影"
+  },
+  {
+    "id": "filmGrain",
+    "name": "底片顆粒",
+    "detail": "細緻黑白顆粒，帶出底片質感",
+    "group": "畫面"
+  },
+  {
+    "id": "pixelate",
+    "name": "像素風",
+    "detail": "將畫面轉為復古像素色塊，密度調整色塊大小",
+    "group": "畫面"
+  },
+  {
+    "id": "halftone",
+    "name": "漫畫網點",
+    "detail": "依畫面明暗形成漫畫印刷網點",
+    "group": "畫面"
+  },
+  {
+    "id": "letterbox",
+    "name": "電影黑邊",
+    "detail": "上下黑色遮幅，保留中央畫面",
+    "group": "畫面"
+  },
+  {
+    "id": "beatRays",
+    "name": "節奏放射線",
+    "detail": "音樂重拍觸發向外延伸的光線",
+    "group": "節奏"
+  }
+]

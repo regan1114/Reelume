@@ -146,6 +146,58 @@ impl Project {
             if ["video", "audio", "image"].contains(&c.kind.as_str()) && c.media_id.is_none() {
                 return Err("片段缺少素材".into());
             }
+            for (key, min, max) in [
+                ("x", -2.0, 2.0),
+                ("y", -2.0, 2.0),
+                ("scale", 0.05, 4.0),
+                ("opacity", 0.0, 1.0),
+                ("rotation", -180.0, 180.0),
+                ("crop", 0.0, 0.45),
+                ("fontSize", 12.0, 300.0),
+                ("textOutline", 0.0, 12.0),
+                ("brightness", -1.0, 1.0),
+                ("contrast", 0.1, 3.0),
+                ("saturation", 0.0, 3.0),
+                ("blur", 0.0, 20.0),
+            ] {
+                if let Some(v) = c.extra.get(key) {
+                    if v.as_f64()
+                        .is_none_or(|n| !n.is_finite() || n < min || n > max)
+                    {
+                        return Err(format!("片段屬性 {key} 超出有效範圍"));
+                    }
+                }
+            }
+            if c.extra
+                .get("text")
+                .is_some_and(|v| v.as_str().is_none_or(|s| s.chars().count() > 3000))
+            {
+                return Err("文字內容過長或格式錯誤".into());
+            }
+            if let Some(keys) = c.extra.get("keyframes") {
+                let keys = keys.as_array().ok_or("關鍵影格格式錯誤")?;
+                if keys.len() > 300 {
+                    return Err("關鍵影格最多 300 個".into());
+                }
+                for k in keys {
+                    if k["frame"].as_u64().is_none_or(|f| f > 86400 * 60) {
+                        return Err("關鍵影格時間無效".into());
+                    }
+                    for (key, min, max) in [
+                        ("x", -2.0, 2.0),
+                        ("y", -2.0, 2.0),
+                        ("scale", 0.05, 4.0),
+                        ("opacity", 0.0, 1.0),
+                    ] {
+                        if k[key]
+                            .as_f64()
+                            .is_none_or(|n| !n.is_finite() || n < min || n > max)
+                        {
+                            return Err("關鍵影格屬性無效".into());
+                        }
+                    }
+                }
+            }
             if !c.speed.is_finite()
                 || !(0.25..=4.0).contains(&c.speed)
                 || !c.source_in.is_finite()
@@ -239,25 +291,20 @@ impl Project {
         Ok(id)
     }
     pub fn split(&mut self, id: Uuid, at: u64) -> Result<Uuid> {
+        crate::selection::split(self, &[id], at)?
+            .first()
+            .copied()
+            .ok_or("沒有可分割的片段".into())
+    }
+    pub(crate) fn split_single(&mut self, id: Uuid, at: u64) -> Result<Uuid> {
         let i = self.editable(id)?;
         let original = &self.clips[i];
         if at <= original.start || at >= original.start + original.duration {
             return Err("播放頭必須位於片段內".into());
         }
-        // Do not silently damage timing until these transforms have parity tests.
-        if original
-            .extra
-            .get("keyframes")
-            .and_then(Value::as_array)
-            .is_some_and(|v| !v.is_empty())
-            || original.extra.contains_key("linkId")
-            || original.extra.contains_key("groupId")
-        {
-            return Err("此移植版本尚未支援含關鍵影格或群組的分割，請使用現有 Reelume".into());
-        }
-        if original.kind == "text" {
-            return Err("字幕分割尚在移植，請使用現有 Reelume".into());
-        }
+        let offset = at - original.start;
+        let left_keys = crate::editing::slice_keyframes(original, 0, offset)?;
+        let right_keys = crate::editing::slice_keyframes(original, offset, original.duration)?;
         let mut next = self.clone();
         let mut right = original.clone();
         let offset = at - original.start;
@@ -267,6 +314,49 @@ impl Project {
         right.source_in += offset as f64 / self.fps as f64 * right.speed;
         right.extra.insert("fadeIn".into(), json!(0));
         right.extra.insert("audioFadeIn".into(), json!(0));
+        next.clips[i]
+            .extra
+            .insert("keyframes".into(), json!(left_keys));
+        right.extra.insert("keyframes".into(), json!(right_keys));
+        if let Some(karaoke) = right
+            .extra
+            .get_mut("karaoke")
+            .and_then(Value::as_object_mut)
+        {
+            let previous = karaoke.get("offset").and_then(Value::as_i64).unwrap_or(0);
+            karaoke.insert("offset".into(), json!(previous + offset as i64));
+        }
+        if original.kind == "text"
+            && original.extra.get("captionType").and_then(Value::as_str) == Some("lyrics")
+            && original
+                .extra
+                .get("karaoke")
+                .is_some_and(|k| k["source"] == "alignment")
+        {
+            let value = crate::editing::text(original, "text", &original.name);
+            let chars: Vec<_> = value.chars().collect();
+            if chars.len() < 2 {
+                return Err("這句歌詞太短，無法分割".into());
+            }
+            let boundary = ((chars.len() as f64 * offset as f64 / original.duration as f64).round()
+                as usize)
+                .clamp(1, chars.len() - 1);
+            next.clips[i].extra.insert(
+                "text".into(),
+                json!(chars[..boundary].iter().collect::<String>()),
+            );
+            right.extra.insert(
+                "text".into(),
+                json!(chars[boundary..].iter().collect::<String>()),
+            );
+            for clip in [&mut next.clips[i], &mut right] {
+                if let Some(k) = clip.extra.get_mut("karaoke").and_then(Value::as_object_mut) {
+                    k.insert("words".into(), json!([]));
+                    k.insert("enabled".into(), json!(false));
+                    k.insert("offset".into(), json!(0));
+                }
+            }
+        }
         next.clips[i].duration = offset;
         next.clips[i].extra.insert("fadeOut".into(), json!(0));
         next.clips[i].extra.insert("audioFadeOut".into(), json!(0));
@@ -277,12 +367,6 @@ impl Project {
         Ok(id)
     }
     pub fn remove(&mut self, id: Uuid) -> Result<()> {
-        let i = self.editable(id)?;
-        if self.clips[i].extra.contains_key("groupId") || self.clips[i].extra.contains_key("linkId")
-        {
-            return Err("群組刪除尚在移植，請先解除群組".into());
-        }
-        self.clips.remove(i);
-        Ok(())
+        crate::selection::remove(self, &[id])
     }
 }

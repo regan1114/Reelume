@@ -1,0 +1,19 @@
+{
+  "platform": "darwin-x64",
+  "files": [
+    {
+      "file": "ffmpeg",
+      "bytes": 78862176,
+      "sha256": "ebdddc936f61e14049a2d4b549a412b8a40deeff6540e58a9f2a2da9e6b18894",
+      "version": "ffmpeg version 6.1.1-tessus  https://evermeet.cx/ffmpeg/  Copyright (c) 2000-2023 the FFmpeg developers",
+      "source": "https://evermeet.cx/ffmpeg/ffmpeg-6.1.1.zip"
+    },
+    {
+      "file": "ffprobe",
+      "bytes": 62198052,
+      "sha256": "90fddf93d25a520bbda09e02f1f53a91f04acd1ef9b79e6dc602dc4dc6951f67",
+      "version": "ffprobe version 4.0.2 Copyright (c) 2007-2018 the FFmpeg developers",
+      "source": "https://github.com/joshwnj/ffprobe-static/tree/v3.1.0"
+    }
+  ]
+}

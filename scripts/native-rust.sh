@@ -8,6 +8,8 @@ if [ -x "$REELUME_ROOT/.build-tools/rust/cargo/bin/cargo" ]; then
 else
   REELUME_CARGO=cargo
 fi
+export CARGO_TARGET_DIR="$REELUME_ROOT/native/target"
+export CARGO="$REELUME_CARGO"
 REELUME_COMMAND=${1:-run}
 if [ "$#" -gt 0 ]; then shift; fi
-exec "$REELUME_CARGO" "$REELUME_COMMAND" --manifest-path "$REELUME_ROOT/native/Cargo.toml" "$@"
+exec "$REELUME_CARGO" "$REELUME_COMMAND" --manifest-path "$REELUME_ROOT/Cargo.toml" "$@"

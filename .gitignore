@@ -367,11 +367,11 @@ playground.xcworkspace
 !/release/使用說明.txt
 !/release/SHA256SUMS.txt
 
-# Downloaded runtime assets (restore with fonts:install / speech:install)
-/public/fonts/**/*.ttf
-/public/fonts/**/*.otf
-/public/fonts/**/*.woff
-/public/fonts/**/*.woff2
+# Downloaded runtime assets (restore with reelume-build restore-resources)
+/resources/fonts/**/*.ttf
+/resources/fonts/**/*.otf
+/resources/fonts/**/*.woff
+/resources/fonts/**/*.woff2
 /resources/speech/*.bin
 /resources/speech/darwin-*/whisper-cli
 /resources/speech/win32-*/*.exe
@@ -384,3 +384,6 @@ playground.xcworkspace
 /resources/vocal-separation/models/*.partial
 /resources/vocal-separation/*-*/
 /resources/vocal-separation/licenses/
+
+/resources/runtime/*/ffmpeg
+/resources/runtime/*/ffprobe

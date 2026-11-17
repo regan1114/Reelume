@@ -138,3 +138,31 @@ fn real_typescript_fixture_survives_rust_roundtrip() {
     numeric_form(&mut value);
     assert_eq!(out, value);
 }
+
+#[test]
+fn splitting_animated_text_preserves_the_original_curve_on_both_sides() {
+    let mut p = fixture();
+    let c = &mut p.clips[0];
+    c.kind = "text".into();
+    c.track_id = "text".into();
+    c.extra.insert("text".into(), json!("原稿"));
+    c.extra.insert("keyframes".into(),json!([{"frame":0,"x":0,"y":0,"scale":1,"opacity":1,"easing":"ease-in-out"},{"frame":120,"x":1,"y":0.5,"scale":2,"opacity":0.2}]));
+    let original = c.clone();
+    let at = 55;
+    let offset = at - original.start;
+    p.split(original.id, at).unwrap();
+    for frame in 0..120 {
+        let expected = reelume_native::editing::transform_at(&original, frame);
+        let actual = if frame < offset {
+            reelume_native::editing::transform_at(&p.clips[0], frame)
+        } else {
+            reelume_native::editing::transform_at(&p.clips[1], frame - offset)
+        };
+        for i in 0..4 {
+            assert!(
+                (expected[i] - actual[i]).abs() < 1e-9,
+                "frame {frame}, component {i}"
+            );
+        }
+    }
+}

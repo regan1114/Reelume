@@ -1,0 +1,612 @@
+{
+  "baseline": ".build-tools/legacy-backup/20261110-214811/retired",
+  "baseline_note": "Electron working tree archived before retirement, including uncommitted changes",
+  "status": "implemented_with_environment_verification_remaining",
+  "areas": [
+    {
+      "area": "projects",
+      "checks": [
+        {
+          "feature": "首頁建立／搜尋／複製／回收與還原",
+          "status": "implemented",
+          "evidence": [
+            "native/src/home.rs",
+            "native/src/workspace.rs",
+            "native/src/portable.rs",
+            "native/tests/workspace.rs",
+            "native/tests/portable.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "專案改名與未儲存內容保護",
+          "status": "implemented",
+          "evidence": [
+            "native/src/home.rs",
+            "native/src/workspace.rs",
+            "native/src/portable.rs",
+            "native/tests/workspace.rs",
+            "native/tests/portable.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "自動快照與損毀主檔復原",
+          "status": "implemented",
+          "evidence": [
+            "native/src/home.rs",
+            "native/src/workspace.rs",
+            "native/src/portable.rs",
+            "native/tests/workspace.rs",
+            "native/tests/portable.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "專案包匯入匯出與取消",
+          "status": "implemented",
+          "evidence": [
+            "native/src/home.rs",
+            "native/src/workspace.rs",
+            "native/src/portable.rs",
+            "native/tests/workspace.rs",
+            "native/tests/portable.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        }
+      ]
+    },
+    {
+      "area": "media",
+      "checks": [
+        {
+          "feature": "匯入／錄音／搜尋／類型篩選",
+          "status": "implemented",
+          "evidence": [
+            "native/src/editor.rs",
+            "native/src/media_tools.rs",
+            "native/src/recording.rs",
+            "native/src/ai.rs",
+            "native/tests/media_runtime.rs",
+            "native/tests/native_media.rs",
+            "native/tests/project_compat.rs"
+          ]
+        },
+        {
+          "feature": "素材重新連結／代理檔／遺失提示",
+          "status": "implemented",
+          "evidence": [
+            "native/src/editor.rs",
+            "native/src/media_tools.rs",
+            "native/src/recording.rs",
+            "native/src/ai.rs",
+            "native/tests/media_runtime.rs",
+            "native/tests/native_media.rs",
+            "native/tests/project_compat.rs"
+          ]
+        },
+        {
+          "feature": "人聲分離／音畫分離／定格／選區匯出",
+          "status": "implemented",
+          "evidence": [
+            "native/src/editor.rs",
+            "native/src/media_tools.rs",
+            "native/src/recording.rs",
+            "native/src/ai.rs",
+            "native/tests/media_runtime.rs",
+            "native/tests/native_media.rs",
+            "native/tests/project_compat.rs"
+          ]
+        }
+      ]
+    },
+    {
+      "area": "logo",
+      "checks": [
+        {
+          "feature": "共用 Logo 與移除",
+          "status": "implemented",
+          "evidence": [
+            "native/src/logos.rs",
+            "native/src/logo_ui.rs",
+            "native/src/presets.rs",
+            "native/src/ui_tests.rs",
+            "native/tests/render.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "依畫布及圖片比例計算角落／大小／自訂座標",
+          "status": "implemented",
+          "evidence": [
+            "native/src/logos.rs",
+            "native/src/logo_ui.rs",
+            "native/src/presets.rs",
+            "native/src/ui_tests.rs",
+            "native/tests/render.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "獨立頂層 Logo 軌與預設位置跨專案保存",
+          "status": "implemented",
+          "evidence": [
+            "native/src/logos.rs",
+            "native/src/logo_ui.rs",
+            "native/src/presets.rs",
+            "native/src/ui_tests.rs",
+            "native/tests/render.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        }
+      ]
+    },
+    {
+      "area": "inspector",
+      "checks": [
+        {
+          "feature": "片段名稱與軌道選擇",
+          "status": "implemented",
+          "evidence": [
+            "native/src/editor.rs",
+            "native/src/font_ui.rs",
+            "native/src/raster.rs",
+            "native/src/presets.rs",
+            "native/src/editing.rs",
+            "native/tests/migration_parity.rs",
+            "native/tests/selection.rs"
+          ]
+        },
+        {
+          "feature": "完整文字外觀同步同軌與保存預設",
+          "status": "implemented",
+          "evidence": [
+            "native/src/editor.rs",
+            "native/src/font_ui.rs",
+            "native/src/raster.rs",
+            "native/src/presets.rs",
+            "native/src/editing.rs",
+            "native/tests/migration_parity.rs",
+            "native/tests/selection.rs"
+          ]
+        },
+        {
+          "feature": "字型最愛／搜尋／預設／授權與缺字提示",
+          "status": "implemented",
+          "evidence": [
+            "native/src/editor.rs",
+            "native/src/font_ui.rs",
+            "native/src/raster.rs",
+            "native/src/presets.rs",
+            "native/src/editing.rs",
+            "native/tests/migration_parity.rs",
+            "native/tests/selection.rs"
+          ]
+        },
+        {
+          "feature": "自動記錄最近 50 組片段設定",
+          "status": "implemented",
+          "evidence": [
+            "native/src/editor.rs",
+            "native/src/font_ui.rs",
+            "native/src/raster.rs",
+            "native/src/presets.rs",
+            "native/src/editing.rs",
+            "native/tests/migration_parity.rs",
+            "native/tests/selection.rs"
+          ]
+        },
+        {
+          "feature": "變形／調色重設與圖形種類填色",
+          "status": "implemented",
+          "evidence": [
+            "native/src/editor.rs",
+            "native/src/font_ui.rs",
+            "native/src/raster.rs",
+            "native/src/presets.rs",
+            "native/src/editing.rs",
+            "native/tests/migration_parity.rs",
+            "native/tests/selection.rs"
+          ]
+        },
+        {
+          "feature": "可設定目標響度及分析資訊",
+          "status": "implemented",
+          "evidence": [
+            "native/src/editor.rs",
+            "native/src/font_ui.rs",
+            "native/src/raster.rs",
+            "native/src/presets.rs",
+            "native/src/editing.rs",
+            "native/tests/migration_parity.rs",
+            "native/tests/selection.rs"
+          ]
+        }
+      ]
+    },
+    {
+      "area": "playback",
+      "checks": [
+        {
+          "feature": "連續聲音／預覽分段緩衝",
+          "status": "implemented",
+          "evidence": [
+            "native/src/playback_ui.rs",
+            "native/src/playback.rs",
+            "native/src/editor.rs",
+            "native/tests/render.rs"
+          ]
+        },
+        {
+          "feature": "預覽靜音與預覽專用全螢幕",
+          "status": "implemented",
+          "evidence": [
+            "native/src/playback_ui.rs",
+            "native/src/playback.rs",
+            "native/src/editor.rs",
+            "native/tests/render.rs"
+          ]
+        },
+        {
+          "feature": "預覽拖曳變形與原比例",
+          "status": "implemented",
+          "evidence": [
+            "native/src/playback_ui.rs",
+            "native/src/playback.rs",
+            "native/src/editor.rs",
+            "native/tests/render.rs"
+          ]
+        }
+      ]
+    },
+    {
+      "area": "captions",
+      "checks": [
+        {
+          "feature": "字幕清單搜尋／選取／新增／刪除",
+          "status": "implemented",
+          "evidence": [
+            "native/src/caption_library_ui.rs",
+            "native/src/ai_ui.rs",
+            "native/src/lyrics_timeline.rs",
+            "native/src/caption_batch_ui.rs",
+            "native/src/karaoke.rs",
+            "native/src/ai.rs",
+            "native/tests/captions.rs",
+            "native/tests/karaoke.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "辨識校對搜尋／分頁／定位／刪除／批次 SRT 與 LRC",
+          "status": "implemented",
+          "evidence": [
+            "native/src/caption_library_ui.rs",
+            "native/src/ai_ui.rs",
+            "native/src/lyrics_timeline.rs",
+            "native/src/caption_batch_ui.rs",
+            "native/src/karaoke.rs",
+            "native/src/ai.rs",
+            "native/tests/captions.rs",
+            "native/tests/karaoke.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "Timeline JSON 匯入匯出及待校時資料",
+          "status": "implemented",
+          "evidence": [
+            "native/src/caption_library_ui.rs",
+            "native/src/ai_ui.rs",
+            "native/src/lyrics_timeline.rs",
+            "native/src/caption_batch_ui.rs",
+            "native/src/karaoke.rs",
+            "native/src/ai.rs",
+            "native/tests/captions.rs",
+            "native/tests/karaoke.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "合併字幕／原稿模式與保留分行",
+          "status": "implemented",
+          "evidence": [
+            "native/src/caption_library_ui.rs",
+            "native/src/ai_ui.rs",
+            "native/src/lyrics_timeline.rs",
+            "native/src/caption_batch_ui.rs",
+            "native/src/karaoke.rs",
+            "native/src/ai.rs",
+            "native/tests/captions.rs",
+            "native/tests/karaoke.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "待校時文字編輯／時間取播放頭／試聽／刪除",
+          "status": "implemented",
+          "evidence": [
+            "native/src/caption_library_ui.rs",
+            "native/src/ai_ui.rs",
+            "native/src/lyrics_timeline.rs",
+            "native/src/caption_batch_ui.rs",
+            "native/src/karaoke.rs",
+            "native/src/ai.rs",
+            "native/tests/captions.rs",
+            "native/tests/karaoke.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "逐字打點／重設／重新分字／片段試聽",
+          "status": "implemented",
+          "evidence": [
+            "native/src/caption_library_ui.rs",
+            "native/src/ai_ui.rs",
+            "native/src/lyrics_timeline.rs",
+            "native/src/caption_batch_ui.rs",
+            "native/src/karaoke.rs",
+            "native/src/ai.rs",
+            "native/tests/captions.rs",
+            "native/tests/karaoke.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "批次指定軌道／獨立設定字型樣式／重疊提示",
+          "status": "implemented",
+          "evidence": [
+            "native/src/caption_library_ui.rs",
+            "native/src/ai_ui.rs",
+            "native/src/lyrics_timeline.rs",
+            "native/src/caption_batch_ui.rs",
+            "native/src/karaoke.rs",
+            "native/src/ai.rs",
+            "native/tests/captions.rs",
+            "native/tests/karaoke.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "SRT 範圍及待校時警示",
+          "status": "implemented",
+          "evidence": [
+            "native/src/caption_library_ui.rs",
+            "native/src/ai_ui.rs",
+            "native/src/lyrics_timeline.rs",
+            "native/src/caption_batch_ui.rs",
+            "native/src/karaoke.rs",
+            "native/src/ai.rs",
+            "native/tests/captions.rs",
+            "native/tests/karaoke.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        }
+      ]
+    },
+    {
+      "area": "ai",
+      "checks": [
+        {
+          "feature": "CLI 自動偵測與三種供應商預設",
+          "status": "implemented",
+          "evidence": [
+            "native/src/ai_edit.rs",
+            "native/src/ai_edit_ui.rs",
+            "native/tests/ai_edit.rs",
+            "native/tests/ai.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "測試連線／來源範圍／草稿／套用／取消",
+          "status": "implemented",
+          "evidence": [
+            "native/src/ai_edit.rs",
+            "native/src/ai_edit_ui.rs",
+            "native/tests/ai_edit.rs",
+            "native/tests/ai.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        }
+      ]
+    },
+    {
+      "area": "editing",
+      "checks": [
+        {
+          "feature": "分割／複製／刪除／群組與連動／復原重做",
+          "status": "implemented",
+          "evidence": [
+            "native/src/editing.rs",
+            "native/src/selection.rs",
+            "native/src/placement.rs",
+            "native/src/editor.rs",
+            "native/tests/selection.rs",
+            "native/tests/project_compat.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "磁吸／拖曳／裁切／標記鍵盤微調",
+          "status": "implemented",
+          "evidence": [
+            "native/src/editing.rs",
+            "native/src/selection.rs",
+            "native/src/placement.rs",
+            "native/src/editor.rs",
+            "native/tests/selection.rs",
+            "native/tests/project_compat.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "符合選取片段縮放／軌道顯示靜音鎖定",
+          "status": "implemented",
+          "evidence": [
+            "native/src/editing.rs",
+            "native/src/selection.rs",
+            "native/src/placement.rs",
+            "native/src/editor.rs",
+            "native/tests/selection.rs",
+            "native/tests/project_compat.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        },
+        {
+          "feature": "片段特效強度關鍵影格／淡入淡出",
+          "status": "implemented",
+          "evidence": [
+            "native/src/editing.rs",
+            "native/src/selection.rs",
+            "native/src/placement.rs",
+            "native/src/editor.rs",
+            "native/tests/selection.rs",
+            "native/tests/project_compat.rs",
+            "native/tests/migration_parity.rs"
+          ]
+        }
+      ]
+    },
+    {
+      "area": "export",
+      "checks": [
+        {
+          "feature": "暫停／續傳／取消／安全關閉",
+          "status": "implemented",
+          "evidence": [
+            "native/src/export_ui.rs",
+            "native/src/render.rs",
+            "native/src/jobs.rs",
+            "native/tests/render.rs",
+            "native/tests/jobs.rs",
+            "native/src/ui_tests.rs"
+          ]
+        },
+        {
+          "feature": "輸出位置／顯示檔案／另存成品",
+          "status": "implemented",
+          "evidence": [
+            "native/src/export_ui.rs",
+            "native/src/render.rs",
+            "native/src/jobs.rs",
+            "native/tests/render.rs",
+            "native/tests/jobs.rs",
+            "native/src/ui_tests.rs"
+          ]
+        },
+        {
+          "feature": "渲染與音訊混音套用所有外觀／響度設定",
+          "status": "implemented",
+          "evidence": [
+            "native/src/export_ui.rs",
+            "native/src/render.rs",
+            "native/src/jobs.rs",
+            "native/tests/render.rs",
+            "native/tests/jobs.rs",
+            "native/src/ui_tests.rs"
+          ]
+        }
+      ]
+    },
+    {
+      "area": "effects",
+      "checks": [
+        {
+          "feature": "40 氣氛效果／分類／全片與時段",
+          "status": "implemented",
+          "evidence": [
+            "native/src/effects.rs",
+            "native/src/effects_ui.rs",
+            "native/src/effect_render.rs",
+            "native/tests/effects.rs",
+            "native/tests/spectrum.rs"
+          ]
+        },
+        {
+          "feature": "濾鏡／轉場／頻譜／品質與參數",
+          "status": "implemented",
+          "evidence": [
+            "native/src/effects.rs",
+            "native/src/effects_ui.rs",
+            "native/src/effect_render.rs",
+            "native/tests/effects.rs",
+            "native/tests/spectrum.rs"
+          ]
+        }
+      ]
+    },
+    {
+      "area": "workspace",
+      "checks": [
+        {
+          "feature": "暫存容量／清除／開啟資料夾",
+          "status": "implemented",
+          "evidence": [
+            "native/src/app.rs",
+            "native/src/editor.rs",
+            "native/src/workspace.rs",
+            "native/src/platform.rs",
+            "native/src/ui_tests.rs"
+          ]
+        },
+        {
+          "feature": "版面寬度保存／雙擊重設",
+          "status": "implemented",
+          "evidence": [
+            "native/src/app.rs",
+            "native/src/editor.rs",
+            "native/src/workspace.rs",
+            "native/src/platform.rs",
+            "native/src/ui_tests.rs"
+          ]
+        },
+        {
+          "feature": "版本資訊與目前程式位置",
+          "status": "implemented",
+          "evidence": [
+            "native/src/app.rs",
+            "native/src/editor.rs",
+            "native/src/workspace.rs",
+            "native/src/platform.rs",
+            "native/src/ui_tests.rs"
+          ]
+        }
+      ]
+    }
+  ],
+  "version": "0.5.0",
+  "scope_note": "以封存版的功能、資料保留及主要操作流程比對；原生 egui 介面不是網頁像素級複製。外部媒體與 AI 引擎保留原有執行方式。",
+  "verification": {
+    "automated": {
+      "full_suite_passed": 71,
+      "additional_regression_passed": "新增同軌移動不覆蓋動畫測試；最後 19 項 UI／移植回歸通過",
+      "logs": [
+        "test-results/migration-full-tests.log",
+        "test-results/migration-final-regression.log"
+      ],
+      "previous_device_failure": "系統回報 Error opening the stream with the OS",
+      "device_tests_previously_not_run": [
+        "audio_crosses_video_boundary_without_ui_tick_or_device_restart",
+        "device_playback_decodes_video_and_advances_clock"
+      ],
+      "playback_reverification": {
+        "version": "0.5.1",
+        "status": "passed",
+        "logs": [
+          "test-results/playback-device-clock.log",
+          "test-results/playback-device-video.log"
+        ]
+      }
+    },
+    "screenshots": [
+      "test-results/native-parity-captions.png"
+    ],
+    "manual_remaining": [
+      "實際麥克風錄音需在使用者授權裝置上驗證。",
+      "AI CLI／API 連線流程以本機模擬工具與伺服器驗證；未使用個人帳號對外發送測試。",
+      "Windows 與 Apple Silicon 安裝包未驗證；本次交付 macOS Intel。"
+    ]
+  },
+  "application": "release/mac/Reelume.app"
+}

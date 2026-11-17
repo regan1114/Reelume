@@ -39,7 +39,7 @@ pub fn save(path: &Path, project: &Project) -> Result<()> {
     result
 }
 
-#[derive(Clone, Debug, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaRecord {
     pub id: Uuid,
@@ -48,6 +48,18 @@ pub struct MediaRecord {
     pub path: std::path::PathBuf,
     #[serde(default)]
     pub has_audio: bool,
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
+    #[serde(default)]
+    pub duration: f64,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub owned: bool,
+    #[serde(flatten)]
+    pub extra: crate::project::Extra,
 }
 /// Legacy media stays in place; missing metadata must not imply that a video has audio.
 pub fn linked_library(project_file: &Path) -> Result<Vec<MediaRecord>> {
