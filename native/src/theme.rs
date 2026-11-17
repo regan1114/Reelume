@@ -1,13 +1,13 @@
 use eframe::egui::{self, Color32, FontFamily, FontId, TextStyle};
 use std::collections::HashMap;
-pub const ACCENT: Color32 = Color32::from_rgb(128, 210, 191);
-pub const SELECTED: Color32 = Color32::from_rgb(39, 62, 58);
-pub const BG: Color32 = Color32::from_rgb(16, 16, 16);
-pub const PANEL: Color32 = Color32::from_rgb(27, 27, 27);
-pub const LOW: Color32 = Color32::from_rgb(20, 20, 20);
-pub const BORDER: Color32 = Color32::from_rgb(51, 51, 51);
-pub const TEXT: Color32 = Color32::from_rgb(232, 232, 232);
-pub const MUTED: Color32 = Color32::from_rgb(156, 156, 156);
+pub const ACCENT: Color32 = Color32::from_rgb(139, 219, 195);
+pub const SELECTED: Color32 = Color32::from_rgb(35, 65, 60);
+pub const BG: Color32 = Color32::from_rgb(14, 18, 23);
+pub const PANEL: Color32 = Color32::from_rgb(24, 29, 36);
+pub const LOW: Color32 = Color32::from_rgb(18, 23, 29);
+pub const BORDER: Color32 = Color32::from_rgb(43, 52, 62);
+pub const TEXT: Color32 = Color32::from_rgb(233, 239, 243);
+pub const MUTED: Color32 = Color32::from_rgb(158, 172, 185);
 pub fn install(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     for (name, bytes) in [
@@ -48,11 +48,32 @@ pub fn install(ctx: &egui::Context) {
     style.visuals.override_text_color = Some(TEXT);
     style.visuals.selection.bg_fill = SELECTED;
     style.visuals.selection.stroke = egui::Stroke::new(1.0, ACCENT);
-    style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, BORDER);
-    style.visuals.widgets.inactive.bg_fill = Color32::from_gray(37);
-    style.visuals.widgets.inactive.weak_bg_fill = Color32::from_gray(37);
-    style.visuals.widgets.hovered.bg_fill = Color32::from_gray(48);
-    style.visuals.widgets.active.bg_fill = Color32::from_gray(65);
+    style.visuals.window_corner_radius = egui::CornerRadius::same(12);
+    style.visuals.menu_corner_radius = egui::CornerRadius::same(10);
+    style.visuals.window_stroke = egui::Stroke::new(1.0, BORDER);
+    style.visuals.slider_trailing_fill = true;
+    for widget in [
+        &mut style.visuals.widgets.noninteractive,
+        &mut style.visuals.widgets.inactive,
+        &mut style.visuals.widgets.hovered,
+        &mut style.visuals.widgets.active,
+        &mut style.visuals.widgets.open,
+    ] {
+        widget.corner_radius = egui::CornerRadius::same(7);
+        widget.bg_stroke = egui::Stroke::new(1.0, BORDER);
+        widget.expansion = 0.0;
+    }
+    style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(32, 40, 49);
+    style.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(29, 36, 44);
+    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(42, 55, 64);
+    style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(37, 49, 57);
+    style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.6));
+    style.visuals.widgets.active.bg_fill = SELECTED;
+    style.visuals.widgets.active.weak_bg_fill = SELECTED;
+    style.visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, ACCENT);
+    style.visuals.widgets.open.bg_fill = SELECTED;
+    style.visuals.widgets.open.weak_bg_fill = SELECTED;
+    style.interaction.tooltip_delay = 0.35;
     style.spacing.item_spacing = egui::vec2(8.0, 10.0);
     style.spacing.button_padding = egui::vec2(10.0, 7.0);
     style.spacing.interact_size.y = 28.0;
@@ -77,8 +98,10 @@ pub fn text(ui: &mut egui::Ui, s: impl Into<String>, size: f32, color: Color32) 
 pub fn primary(ui: &mut egui::Ui, s: &str) -> egui::Response {
     ui.add(
         egui::Button::new(egui::RichText::new(s).color(BG).font(bold(12.0)))
-            .fill(Color32::from_gray(245))
-            .min_size(egui::vec2(100.0, 36.0)),
+            .fill(ACCENT)
+            .stroke(egui::Stroke::NONE)
+            .corner_radius(8)
+            .min_size(egui::vec2(100.0, 38.0)),
     )
 }
 pub fn section(ui: &mut egui::Ui, title: &str) {
@@ -87,13 +110,22 @@ pub fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(3.0);
 }
 pub fn header(ui: &mut egui::Ui, title: &str) {
-    ui.allocate_ui(egui::vec2(ui.available_width(), 40.0), |ui| {
-        ui.add_space(12.0);
-        ui.horizontal(|ui| {
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), 40.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
             ui.add_space(17.0);
-            text(ui, title, 11.0, Color32::from_gray(184));
-        });
-    });
+            ui.label(egui::RichText::new(title).font(bold(12.0)).color(TEXT));
+        },
+    );
+}
+pub fn clip_color(kind: &str) -> Color32 {
+    match kind {
+        "text" => Color32::from_rgb(167, 187, 237),
+        "audio" => Color32::from_rgb(219, 185, 128),
+        "effect" => Color32::from_rgb(196, 161, 220),
+        _ => ACCENT,
+    }
 }
 pub struct Icons(HashMap<&'static str, egui::TextureHandle>);
 impl Icons {
@@ -231,7 +263,10 @@ impl Icons {
         active: bool,
     ) -> egui::Response {
         let (rect, response) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width().min(46.0), 44.0),
+            egui::vec2(
+                ui.available_width().min(46.0),
+                ui.spacing().interact_size.y.clamp(28.0, 44.0),
+            ),
             egui::Sense::click(),
         );
         response.widget_info(|| {
@@ -251,7 +286,10 @@ impl Icons {
         }
         if active {
             p.rect_filled(
-                egui::Rect::from_min_size(rect.min + egui::vec2(0.0, 14.0), egui::vec2(3.0, 28.0)),
+                egui::Rect::from_center_size(
+                    egui::pos2(rect.left() + 1.5, rect.center().y),
+                    egui::vec2(3.0, 18.0),
+                ),
                 2.0,
                 ACCENT,
             );
@@ -336,7 +374,8 @@ impl Icons {
             enabled,
             egui::Button::image(self.image(name, 18.0, if selected { ACCENT } else { MUTED }))
                 .selected(selected)
-                .frame(selected)
+                .frame(true)
+                .frame_when_inactive(selected)
                 .min_size(egui::vec2(32.0, 32.0)),
         );
         response.widget_info(|| {
@@ -352,7 +391,8 @@ impl Icons {
     ) {
         let response = egui::menu::MenuButton::from_button(
             egui::Button::image(image)
-                .frame(false)
+                .frame(true)
+                .frame_when_inactive(false)
                 .min_size(egui::vec2(32.0, 32.0)),
         )
         .ui(ui, contents)

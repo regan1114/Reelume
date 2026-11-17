@@ -49,8 +49,8 @@ cat > "$REELUME_APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Reelume</string>
 <key>CFBundleDisplayName</key><string>Reelume</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.5.4</string>
-<key>CFBundleVersion</key><string>14</string>
+<key>CFBundleShortVersionString</key><string>0.5.5</string>
+<key>CFBundleVersion</key><string>15</string>
 <key>CFBundleIconFile</key><string>icon.icns</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>

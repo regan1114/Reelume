@@ -878,12 +878,25 @@ fn home_project_cards_stack_details_under_covers_and_wrap_into_rows() {
                 assert!(second.x > first.x && second.x < screen_width);
                 let width = (screen_width - 104.0).clamp(700.0, 1176.0);
                 let columns = ((width + 22.0) / 257.0).floor() as usize;
-                let last_in_row = pos(&format!("排列測試 {}", columns - 1));
-                let card_width = (width - (columns - 1) as f32 * 22.0) / columns as f32;
-                assert!(
-                    last_in_row.x + card_width <= screen_width - 40.0,
-                    "last card overflows window: {last_in_row:?}"
-                );
+                let cards: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match &s.shape {
+                        egui::Shape::Rect(r)
+                            if r.fill == crate::theme::PANEL && r.rect.height() > 200.0 =>
+                        {
+                            Some(r.rect)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert!(cards.len() >= columns);
+                for card in cards {
+                    assert!(
+                        card.left() >= 40.0 && card.right() <= screen_width - 40.0,
+                        "project card overflows window: {card:?}"
+                    );
+                }
                 let next_row = pos(&format!("排列測試 {columns}"));
                 assert!((first.x - next_row.x).abs() < 2.0);
                 assert!(next_row.y > first.y + 150.0);

@@ -252,7 +252,7 @@ impl Reelume {
             if self.icons.button(ui,"Home","返回專案首頁",!self.busy).clicked()&&(!self.dirty||self.save()){self.leave_editor();}
             if ui.add_sized([(ui.available_width() - 400.0).clamp(90.0, 220.0), 30.0], egui::Button::image_and_text(self.icons.image("Pencil", 14.0, MUTED), &self.project.name).truncate()).on_hover_text(format!("{}\n重新命名專案", self.project.name)).clicked() { self.rename=Some((self.project.id,self.project.name.clone())); }theme::text(ui,if self.dirty{"正在儲存…"}else{"✓ 已儲存至本機"},10.0,MUTED);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-                if ui.add_enabled((!self.busy || self.export_cancel.is_some()) && self.project.end()>0,egui::Button::new(egui::RichText::new(if self.export_cancel.is_some() { "匯出進度  ↗" } else { "匯出影片  ↗" }).color(BG)).fill(Color32::from_gray(245)).min_size(vec2(116.0,36.0))).clicked() { self.export_open=true; }
+                if ui.add_enabled((!self.busy || self.export_cancel.is_some()) && self.project.end()>0,egui::Button::new(egui::RichText::new(if self.export_cancel.is_some() { "匯出進度  ↗" } else { "匯出影片  ↗" }).color(BG)).fill(ACCENT).stroke(Stroke::NONE).min_size(vec2(116.0,36.0))).clicked() { self.export_open=true; }
                 if self.icons.button(ui,"Keyboard","快捷鍵",true).clicked(){self.info=Some("播放／暫停：Space\n分割片段：⌘ B\n復原／重做：⌘ Z／⌘ Shift Z\n儲存專案：⌘ S\n逐格移動：←／→\n移動一秒：Shift ←／→\n刪除片段：Delete".into());}
                 if self.icons.button(ui,"Redo2","重做",!self.redo.is_empty()).clicked(){self.history(true)}if self.icons.button(ui,"Undo2","復原",!self.undo.is_empty()).clicked(){self.history(false)}
             });
@@ -272,6 +272,8 @@ impl Reelume {
             )
             .show(root, |ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
+                ui.spacing_mut().interact_size.y =
+                    ((ui.available_height() - 30.0) / 8.0).clamp(28.0, 44.0);
                 egui::ScrollArea::vertical()
                     .id_salt("tool-navigation")
                     .show(ui, |ui| {
@@ -367,8 +369,8 @@ impl Reelume {
     }
     fn library_ui(&mut self, ui: &mut egui::Ui) {
         theme::header(ui, self.tab.title());
-        let bottom = ui.max_rect().bottom() - 36.0;
-        let scroll_height = (ui.available_height() - 37.0).max(50.0);
+        let bottom = ui.max_rect().bottom() - 46.0;
+        let scroll_height = (ui.available_height() - 47.0).max(50.0);
         egui::ScrollArea::vertical()
             .max_height(scroll_height)
             .show(ui, |ui| {
@@ -382,10 +384,11 @@ impl Reelume {
                                         [ui.available_width(), 44.0],
                                         egui::Button::new(
                                             egui::RichText::new("＋  匯入媒體")
-                                                .color(BG)
+                                                .color(ACCENT)
                                                 .font(bold(13.0)),
                                         )
-                                        .fill(Color32::from_gray(245)),
+                                        .fill(SELECTED)
+                                        .stroke(Stroke::new(1.0, ACCENT.gamma_multiply(0.25))),
                                     )
                                     .clicked()
                                 {
@@ -420,8 +423,11 @@ impl Reelume {
                             } else if ui
                                 .add_enabled(
                                     !self.busy,
-                                    egui::Button::new("♩  錄製旁白")
-                                        .min_size(vec2(ui.available_width(), 34.0)),
+                                    egui::Button::image_and_text(
+                                        self.icons.image("Mic", 16.0, MUTED),
+                                        "錄製旁白",
+                                    )
+                                    .min_size(vec2(ui.available_width(), 34.0)),
                                 )
                                 .clicked()
                             {
@@ -1067,17 +1073,34 @@ impl Reelume {
             });
         let rect = Rect::from_min_size(
             pos2(ui.max_rect().left(), bottom),
-            vec2(ui.available_width(), 36.0),
+            vec2(ui.available_width(), 46.0),
         );
-        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-            ui.separator();
-            if ui.button("▤  開啟示範專案       ↗").clicked()
-                && !self.busy
-                && (!self.dirty || self.save())
-            {
-                self.demo();
-            }
-        });
+        ui.painter().line_segment(
+            [rect.left_top(), rect.right_top()],
+            Stroke::new(1.0, BORDER),
+        );
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                ui.add_space(12.0);
+                if ui
+                    .add(
+                        egui::Button::image_and_text(
+                            self.icons.image("Film", 16.0, MUTED),
+                            "開啟示範專案",
+                        )
+                        .frame_when_inactive(false),
+                    )
+                    .clicked()
+                    && !self.busy
+                    && (!self.dirty || self.save())
+                {
+                    self.demo();
+                }
+            },
+        );
     }
     fn preview_ui(&mut self, ui: &mut egui::Ui) {
         let composite_key = self.composite_preview(ui.ctx());
@@ -1085,7 +1108,7 @@ impl Reelume {
         ui.allocate_ui(vec2(ui.available_width(), 40.0), |ui| {
             ui.horizontal(|ui| {
                 ui.add_space(19.0);
-                theme::text(ui, "播放器", 11.0, MUTED);
+                ui.label(egui::RichText::new("預覽").font(bold(12.0)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(20.0);
                     theme::text(
@@ -1119,6 +1142,17 @@ impl Reelume {
         );
         let canvas = Rect::from_center_size(space.center(), size);
         ui.allocate_rect(space, Sense::hover());
+        ui.painter().rect_filled(
+            canvas.expand(5.0).translate(vec2(0.0, 3.0)),
+            7.0,
+            Color32::from_black_alpha(70),
+        );
+        ui.painter().rect_stroke(
+            canvas.expand(1.0),
+            1.0,
+            Stroke::new(1.0, BORDER),
+            egui::StrokeKind::Outside,
+        );
         let paint = ui.painter().with_clip_rect(canvas);
         paint.rect_filled(
             canvas,
@@ -1371,6 +1405,8 @@ impl Reelume {
                 .color(BG),
             )
             .fill(ACCENT)
+            .stroke(Stroke::NONE)
+            .corner_radius(9)
             .min_size(vec2(78.0, 34.0));
             if ui
                 .add_enabled_ui(!self.project.clips.is_empty(), |ui| {
@@ -2518,7 +2554,7 @@ impl Reelume {
                 let x = origin.x + s as f32 * self.zoom;
                 painter.line_segment(
                     [pos2(x, r.top()), pos2(x, r.bottom())],
-                    Stroke::new(1.0, Color32::from_gray(35)),
+                    Stroke::new(1.0, BORDER.gamma_multiply(0.45)),
                 );
                 painter.text(
                     pos2(x + 5.0, r.top() + 15.0),
@@ -2552,12 +2588,17 @@ impl Reelume {
                 let y = origin.y + i as f32 * 43.0;
                 painter.line_segment(
                     [pos2(r.left(), y), pos2(r.right(), y)],
-                    Stroke::new(1.0, BORDER),
+                    Stroke::new(1.0, BORDER.gamma_multiply(0.6)),
                 );
                 painter.rect_filled(
                     Rect::from_min_size(pos2(r.left(), y), vec2(165.0, 43.0)),
                     0.0,
                     PANEL,
+                );
+                painter.rect_filled(
+                    Rect::from_min_size(pos2(r.left(), y + 12.0), vec2(3.0, 19.0)),
+                    1.5,
+                    theme::clip_color(&t.kind).gamma_multiply(0.8),
                 );
                 ui.interact(
                     Rect::from_min_size(pos2(r.left(), y), vec2(100.0, 43.0)),
@@ -2690,24 +2731,21 @@ impl Reelume {
                     if !ui.is_rect_visible(rect) {
                         continue;
                     }
+                    let tint = theme::clip_color(&c.kind);
                     painter.rect_filled(
                         rect,
-                        3.0,
-                        if selected.contains(&c.id) {
-                            Color32::from_gray(80)
-                        } else {
-                            Color32::from_gray(60)
-                        },
+                        5.0,
+                        tint.gamma_multiply(if selected.contains(&c.id) { 0.32 } else { 0.18 }),
                     );
                     painter.rect_stroke(
                         rect,
-                        3.0,
+                        5.0,
                         Stroke::new(
                             if selected.contains(&c.id) { 2.0 } else { 1.0 },
                             if selected.contains(&c.id) {
-                                TEXT
+                                ACCENT
                             } else {
-                                Color32::from_gray(110)
+                                tint.gamma_multiply(0.48)
                             },
                         ),
                         egui::StrokeKind::Inside,

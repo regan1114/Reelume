@@ -1,6 +1,6 @@
 # Reelume
 
-Reelume 0.5.4 是 Rust 原生桌面剪輯程式。畫面使用 egui/eframe，專案、時間軸、預覽、字幕、錄音與輸出工作由本機 Rust 程式處理；沒有 Electron、網頁前端或 Node 後端。
+Reelume 0.5.5 是 Rust 原生桌面剪輯程式。畫面使用 egui/eframe，專案、時間軸、預覽、字幕、錄音與輸出工作由本機 Rust 程式處理；沒有 Electron、網頁前端或 Node 後端。
 
 雙擊 `啟動 Reelume.command` 會開啟 `release/mac/Reelume.app`；尚未封裝時則從 Rust 原始碼啟動。這一版以 macOS Intel 驗證，尚未交付 Windows 或 Apple Silicon 安裝包。
 
@@ -39,6 +39,8 @@ scripts/native-rust.sh run --locked -p reelume-build -- restore-resources '/path
 0.5.2 補上工具列文字標籤與選取色，整理字幕常用操作／資料交換／辨識設定，並將進階屬性收納為可展開區塊。
 
 0.5.4 將次要操作簡化為圖示加提示；播放中打點保留音訊、離開編輯器取消待播工作。慢速合成改以單格預覽持續更新，音訊獨立前進；音訊快取按聲音內容重用、長檔定位移至背景，匯出佇列容許個別紀錄損壞。
+
+0.5.5 統一深色面板、薄荷綠重點色、圓角與互動提示；首頁改為完整卡片並保留縮圖比例，時間軸按片段類型區分色彩，小視窗的側欄與底部按鈕也一併調整。
 
 ## 測試
 

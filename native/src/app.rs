@@ -1547,8 +1547,14 @@ impl eframe::App for Reelume {
         if let Ok(path) = std::env::var("REELUME_SCREENSHOT_TO") {
             let id = egui::Id::unique("native-smoke-captured");
             let requested = ctx.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
-            if !requested && ctx.input(|i| i.time) > 1.0 && ctx.cumulative_frame_nr() > 5 {
-                self.save();
+            if !requested
+                && !self.pending_frame
+                && ctx.input(|i| i.time) > 1.0
+                && ctx.cumulative_frame_nr() > 5
+            {
+                if !self.home {
+                    self.save();
+                }
                 ctx.data_mut(|d| d.insert_temp(id, true));
                 let close = ctx.clone();
                 ctx.request_screenshot(move |pixels| {
