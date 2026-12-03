@@ -2,6 +2,7 @@ pub mod editing;
 pub mod media;
 pub mod project;
 pub mod storage;
+pub mod volume;
 pub mod workspace;
 
 pub mod render;
@@ -23,6 +24,7 @@ pub mod selection;
 
 pub mod native_audio;
 pub mod recording;
+pub mod relink;
 
 pub mod ai_edit;
 

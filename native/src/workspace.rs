@@ -209,6 +209,42 @@ impl Workspace {
         }
         self.save_preferences(prefs)
     }
+    pub fn apply_relinks(&mut self, scan: &crate::relink::Scan) -> Result<usize> {
+        let mut next = self.media.clone();
+        let mut count = 0;
+        for item in &scan.items {
+            let Some(index) = item.selected else { continue };
+            let candidate = item.candidates.get(index).ok_or("找不到候選檔案")?;
+            let old = next
+                .iter_mut()
+                .find(|m| m.id == item.original.id)
+                .ok_or("素材已從媒體庫移除")?;
+            if old.path != item.original.path
+                || old.path.is_file()
+                || !candidate
+                    .path
+                    .metadata()
+                    .is_ok_and(|m| m.is_file() && m.len() == candidate.size)
+                || candidate.kind != old.kind
+                || (old.has_audio && !candidate.has_audio)
+            {
+                return Err(format!("「{}」的來源已改變，請重新搜尋", old.name));
+            }
+            let mut new = candidate.clone();
+            new.id = old.id;
+            new.name = old.name.clone();
+            new.owned = false;
+            new.extra = old.extra.clone();
+            new.extra.extend(candidate.extra.clone());
+            new.extra.remove("nativeProxy");
+            new.extra.remove("nativeProxyStamp");
+            *old = new;
+            count += 1;
+        }
+        atomic_json(&self.root.join("library.json"), &next)?;
+        self.media = next;
+        Ok(count)
+    }
     pub fn register_media(&mut self, m: MediaRecord) -> Result<()> {
         let mut next = self.media.clone();
         next.retain(|x| x.id != m.id);

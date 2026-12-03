@@ -64,8 +64,6 @@ impl Reelume {
                 body.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new("我的專案").font(bold(28.0)));
-                        ui.add_space(5.0);
-                        theme::text(ui, "開啟專案，或開始新的剪輯。", 12.0, MUTED);
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
@@ -79,11 +77,21 @@ impl Reelume {
                             )
                             .clicked()
                         {
-                            self.create();
-                            self.choose_media(false);
+                            if let Some(paths) = rfd::FileDialog::new()
+                                .set_title("選擇專案素材")
+                                .pick_files()
+                            {
+                                self.name_new_project(paths);
+                            }
                         }
-                        if theme::primary(ui, "＋  建立新專案").clicked() && !self.busy {
-                            self.create()
+                        if ui
+                            .add_enabled_ui(!self.busy && self.workspace.is_some(), |ui| {
+                                theme::primary(ui, "＋  建立新專案")
+                            })
+                            .inner
+                            .clicked()
+                        {
+                            self.name_new_project(vec![])
                         }
                     });
                 });
@@ -112,19 +120,34 @@ impl Reelume {
                         self.refresh();
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add_sized(
-                            [225.0, 30.0],
-                            egui::TextEdit::singleline(&mut self.search).hint_text("搜尋專案"),
-                        );
+                        if !self.search.is_empty()
+                            && self.icons.button(ui, "X", "清除搜尋", true).clicked()
+                        {
+                            self.search.clear();
+                        }
+                        let search =
+                            self.icons
+                                .search_field(ui, &mut self.search, "搜尋專案名稱", 225.0);
+                        if self.project_name.is_none()
+                            && !self.export_open
+                            && !self.storage_open
+                            && self.info.is_none()
+                            && ui.input_mut(|i| {
+                                i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)
+                            })
+                        {
+                            search.request_focus();
+                        }
                     });
                 });
                 body.add_space(14.0);
                 body.separator();
                 body.add_space(16.0);
+                let query = self.search.trim().to_lowercase();
                 let projects = self
                     .projects
                     .iter()
-                    .filter(|p| p.name.to_lowercase().contains(&self.search.to_lowercase()))
+                    .filter(|p| p.name.to_lowercase().contains(&query))
                     .cloned()
                     .collect::<Vec<_>>();
                 if projects.is_empty() {
@@ -141,19 +164,21 @@ impl Reelume {
                         Rect::from_center_size(r.center() - vec2(0.0, 45.0), vec2(32.0, 32.0)),
                         MUTED,
                     );
-                    let title = if !self.search.is_empty() {
+                    let title = if !query.is_empty() {
                         "找不到符合的專案"
                     } else if self.trash {
                         "回收區目前是空的"
                     } else {
-                        "你的故事，從這裡開始"
+                        "尚未建立專案"
                     };
                     body.painter()
                         .text(r.center(), Align2::CENTER_CENTER, title, bold(14.0), TEXT);
                     body.painter().text(
                         r.center() + vec2(0.0, 38.0),
                         Align2::CENTER_CENTER,
-                        if self.trash {
+                        if !query.is_empty() {
+                            "清除搜尋或換個關鍵字。"
+                        } else if self.trash {
                             "移除的專案會暫存在這裡。"
                         } else {
                             "建立新專案，或選取影片開始剪輯。"
@@ -179,262 +204,129 @@ impl Reelume {
                                             |ui| {
                                                 ui.set_width(card_width);
                                                 ui.spacing_mut().item_spacing = card_spacing;
-                                                let card =
-                                                    egui::Frame::new()
-                                                        .fill(PANEL)
-                                                        .stroke(Stroke::new(1.0, BORDER))
-                                                        .corner_radius(12)
-                                                        .inner_margin(12)
-                                                        .show(ui, |ui| {
-                                                            let content_width = card_width - 26.0;
-                                                            ui.set_width(content_width);
-                                                            let (r, response) = ui
-                                                                .allocate_exact_size(
-                                                                    vec2(
-                                                                        content_width,
-                                                                        (content_width * 9.0
-                                                                            / 16.0)
-                                                                            .clamp(118.0, 160.0),
-                                                                    ),
-                                                                    Sense::click(),
-                                                                );
-                                                            ui.painter().rect_filled(r, 8.0, LOW);
-                                                            ui.painter().circle_filled(
+                                                let card = egui::Frame::new()
+                                                    .fill(PANEL)
+                                                    .stroke(Stroke::new(1.0, BORDER))
+                                                    .corner_radius(12)
+                                                    .inner_margin(12)
+                                                    .show(ui, |ui| {
+                                                        let content_width = card_width - 26.0;
+                                                        ui.set_width(content_width);
+                                                        let (r, response) = ui.allocate_exact_size(
+                                                            vec2(
+                                                                content_width,
+                                                                (content_width * 9.0 / 16.0)
+                                                                    .clamp(118.0, 160.0),
+                                                            ),
+                                                            Sense::click(),
+                                                        );
+                                                        ui.painter().rect_filled(r, 8.0, LOW);
+                                                        ui.painter().circle_filled(
+                                                            r.center(),
+                                                            29.0,
+                                                            SELECTED.gamma_multiply(0.5),
+                                                        );
+                                                        self.icons.paint(
+                                                            ui.painter(),
+                                                            "Film",
+                                                            Rect::from_center_size(
                                                                 r.center(),
-                                                                29.0,
-                                                                SELECTED.gamma_multiply(0.5),
-                                                            );
-                                                            self.icons.paint(
-                                                                ui.painter(),
-                                                                "Film",
-                                                                Rect::from_center_size(
-                                                                    r.center(),
-                                                                    vec2(27.0, 27.0),
-                                                                ),
-                                                                ACCENT.gamma_multiply(0.8),
-                                                            );
-                                                            if let Some(m) = p
-                                                                .clips
-                                                                .iter()
-                                                                .find_map(|c| c.media_id)
-                                                                .and_then(|id| {
-                                                                    self.workspace
-                                                                        .as_ref()
-                                                                        .and_then(|w| {
-                                                                            w.media.iter().find(
-                                                                                |m| m.id == id,
-                                                                            )
-                                                                        })
-                                                                })
-                                                                .cloned()
-                                                                .filter(|_| ui.is_rect_visible(r))
-                                                            {
-                                                                let key = format!("thumb:{}", m.id);
-                                                                if let Some(tex) =
-                                                                    self.textures.get(&key)
-                                                                {
-                                                                    let scale = (r.width()
-                                                                        / tex.size_vec2().x)
-                                                                        .min(
-                                                                            r.height()
-                                                                                / tex.size_vec2().y,
-                                                                        );
-                                                                    let image_rect =
-                                                                        Rect::from_center_size(
-                                                                            r.center(),
-                                                                            tex.size_vec2() * scale,
-                                                                        );
-                                                                    egui::Image::new(tex)
-                                                                        .corner_radius(8)
-                                                                        .paint_at(ui, image_rect);
-                                                                } else if m.kind != "audio" {
-                                                                    self.request_frame(m, key, 0.0);
-                                                                }
-                                                            }
-                                                            let duration_badge =
-                                                                Rect::from_min_size(
-                                                                    r.right_bottom()
-                                                                        - vec2(53.0, 29.0),
-                                                                    vec2(45.0, 21.0),
-                                                                );
-                                                            ui.painter().rect_filled(
-                                                                duration_badge,
-                                                                5.0,
-                                                                Color32::from_black_alpha(185),
-                                                            );
-                                                            ui.painter().text(
-                                                                duration_badge.center(),
-                                                                Align2::CENTER_CENTER,
-                                                                format!(
-                                                                    "{}:{:02}",
-                                                                    p.end() / p.fps as u64 / 60,
-                                                                    p.end() / p.fps as u64 % 60
-                                                                ),
-                                                                FontId::proportional(10.0),
-                                                                TEXT,
-                                                            );
-                                                            if response.clicked()
-                                                                && !self.trash
-                                                                && !self.busy
-                                                            {
-                                                                self.open_id(p.id)
-                                                            }
-                                                            if ui
-                                                                .add_enabled(
-                                                                    !self.trash && !self.busy,
-                                                                    egui::Button::new(
-                                                                        egui::RichText::new(
-                                                                            &p.name,
-                                                                        )
-                                                                        .font(bold(13.0)),
-                                                                    )
-                                                                    .frame(false)
-                                                                    .truncate(),
+                                                                vec2(27.0, 27.0),
+                                                            ),
+                                                            ACCENT.gamma_multiply(0.8),
+                                                        );
+                                                        if let Some(m) = p
+                                                            .clips
+                                                            .iter()
+                                                            .find_map(|c| c.media_id)
+                                                            .and_then(|id| {
+                                                                self.workspace.as_ref().and_then(
+                                                                    |w| {
+                                                                        w.media
+                                                                            .iter()
+                                                                            .find(|m| m.id == id)
+                                                                    },
                                                                 )
-                                                                .clicked()
+                                                            })
+                                                            .cloned()
+                                                            .filter(|_| ui.is_rect_visible(r))
+                                                        {
+                                                            let key = format!("thumb:{}", m.id);
+                                                            if let Some(tex) =
+                                                                self.textures.get(&key)
                                                             {
-                                                                self.open_id(p.id)
-                                                            }
-                                                            theme::text(
-                                                                ui,
-                                                                format!(
-                                                                    "{} × {} · {} fps · {} 個片段",
-                                                                    p.width,
-                                                                    p.height,
-                                                                    p.fps,
-                                                                    p.clips.len()
-                                                                ),
-                                                                10.0,
-                                                                MUTED,
-                                                            );
-                                                            ui.horizontal_wrapped(|ui| {
-                                                    ui.spacing_mut().item_spacing.x = 3.0;
-                                                    if self.trash {
-                                                        if self
-                                                            .icons
-                                                            .button(
-                                                                ui,
-                                                                "RotateCcw",
-                                                                "還原專案",
-                                                                !self.busy,
-                                                            )
-                                                            .clicked()
-                                                        {
-                                                            if let Some(w) = &self.workspace {
-                                                                if let Err(e) =
-                                                                    w.move_to_trash(p.id, true)
-                                                                {
-                                                                    self.fail(e)
-                                                                }
-                                                            }
-                                                            self.refresh();
-                                                        }
-                                                    } else {
-                                                        if self
-                                                            .icons
-                                                            .button(
-                                                                ui,
-                                                                "History",
-                                                                "建立專案快照",
-                                                                !self.busy,
-                                                            )
-                                                            .clicked()
-                                                        {
-                                                            if let Some(w) = &self.workspace {
-                                                                match w.snapshot(p) {
-                                                                    Ok(()) => {
-                                                                        self.info = Some(
-                                                                            "已建立專案快照".into(),
-                                                                        )
-                                                                    }
-                                                                    Err(e) => self.fail(e),
-                                                                }
+                                                                let scale = (r.width()
+                                                                    / tex.size_vec2().x)
+                                                                    .min(
+                                                                        r.height()
+                                                                            / tex.size_vec2().y,
+                                                                    );
+                                                                let image_rect =
+                                                                    Rect::from_center_size(
+                                                                        r.center(),
+                                                                        tex.size_vec2() * scale,
+                                                                    );
+                                                                egui::Image::new(tex)
+                                                                    .corner_radius(8)
+                                                                    .paint_at(ui, image_rect);
+                                                            } else if m.kind != "audio" {
+                                                                self.request_frame(m, key, 0.0);
                                                             }
                                                         }
-                                                        if self
-                                                            .icons
-                                                            .button(
-                                                                ui,
-                                                                "Upload",
-                                                                "打包專案",
-                                                                !self.busy,
+                                                        let duration_badge = Rect::from_min_size(
+                                                            r.right_bottom() - vec2(53.0, 29.0),
+                                                            vec2(45.0, 21.0),
+                                                        );
+                                                        ui.painter().rect_filled(
+                                                            duration_badge,
+                                                            5.0,
+                                                            Color32::from_black_alpha(185),
+                                                        );
+                                                        ui.painter().text(
+                                                            duration_badge.center(),
+                                                            Align2::CENTER_CENTER,
+                                                            format!(
+                                                                "{}:{:02}",
+                                                                p.end() / p.fps as u64 / 60,
+                                                                p.end() / p.fps as u64 % 60
+                                                            ),
+                                                            FontId::proportional(10.0),
+                                                            TEXT,
+                                                        );
+                                                        if response.clicked()
+                                                            && !self.trash
+                                                            && !self.busy
+                                                        {
+                                                            self.open_id(p.id)
+                                                        }
+                                                        if ui
+                                                            .add_enabled(
+                                                                !self.trash && !self.busy,
+                                                                egui::Button::new(
+                                                                    egui::RichText::new(&p.name)
+                                                                        .font(bold(13.0)),
+                                                                )
+                                                                .frame(false)
+                                                                .truncate(),
                                                             )
                                                             .clicked()
                                                         {
-                                                            self.export_package(p.clone());
+                                                            self.open_id(p.id)
                                                         }
-                                                        if self
-                                                            .icons
-                                                            .button(
-                                                                ui,
-                                                                "RotateCcw",
-                                                                "快照還原",
-                                                                !self.busy,
-                                                            )
-                                                            .clicked()
-                                                        {
-                                                            if let Some(w) = &self.workspace {
-                                                                match w.snapshots(p.id) {
-                                                                    Ok(items) => {
-                                                                        self.snapshot_browser =
-                                                                            Some((p.id, items))
-                                                                    }
-                                                                    Err(e) => self.fail(e),
-                                                                }
-                                                            }
-                                                        }
-                                                        if self
-                                                            .icons
-                                                            .button(
-                                                                ui,
-                                                                "Pencil",
-                                                                "重新命名",
-                                                                !self.busy,
-                                                            )
-                                                            .clicked()
-                                                        {
-                                                            self.rename =
-                                                                Some((p.id, p.name.clone()));
-                                                        }
-                                                        if self
-                                                            .icons
-                                                            .button(
-                                                                ui,
-                                                                "Copy",
-                                                                "複製專案",
-                                                                !self.busy,
-                                                            )
-                                                            .clicked()
-                                                        {
-                                                            if let Some(w) = &self.workspace {
-                                                                if let Err(e) = w.duplicate(p.id) {
-                                                                    self.fail(e)
-                                                                }
-                                                            }
-                                                            self.refresh();
-                                                        }
-                                                        if self
-                                                            .icons
-                                                            .button(
-                                                                ui,
-                                                                "Trash2",
-                                                                "移至回收區",
-                                                                !self.busy,
-                                                            )
-                                                            .clicked()
-                                                        {
-                                                            if let Some(w) = &self.workspace {
-                                                                if let Err(e) =
-                                                                    w.move_to_trash(p.id, false)
-                                                                {
-                                                                    self.fail(e)
-                                                                }
-                                                            }
-                                                            self.refresh();
-                                                        }
-                                                    }
-                                                });
-                                                        });
+                                                        theme::text(
+                                                            ui,
+                                                            format!(
+                                                                "{} × {} · {} fps · {} 個片段",
+                                                                p.width,
+                                                                p.height,
+                                                                p.fps,
+                                                                p.clips.len()
+                                                            ),
+                                                            10.0,
+                                                            MUTED,
+                                                        );
+                                                        self.project_card_actions(ui, p);
+                                                    });
                                                 if card.response.contains_pointer() {
                                                     ui.painter().rect_stroke(
                                                         card.response.rect,
@@ -465,60 +357,143 @@ impl Reelume {
                 });
             });
     }
-    pub(crate) fn rename_project(
+    fn project_card_actions(
         &mut self,
-        id: uuid::Uuid,
-        name: &str,
-    ) -> reelume_native::project::Result<()> {
-        let w = self.workspace.as_ref().ok_or("尚未開啟工作區")?;
-        if id == self.project.id {
-            // Save the live project, including edits not yet autosaved.
-            let mut next = self.project.clone();
-            next.name = name.trim().to_owned();
-            next.validate()?;
-            w.save(&next)?;
-            self.edit(|p| {
-                *p = next;
-                Ok(())
-            });
-            self.dirty = false;
-            self.error = false;
-            self.status = "專案名稱已儲存".into();
-        } else {
-            w.rename(id, name)?;
-        }
-        Ok(())
-    }
-    pub(crate) fn rename_dialog(&mut self, ctx: &egui::Context) {
-        if let Some((id, mut name)) = self.rename.clone() {
-            let mut open = true;
-            let mut saved = false;
-            egui::Window::new("重新命名專案")
-                .open(&mut open)
-                .collapsible(false)
-                .show(ctx, |ui| {
-                    ui.label("專案名稱（1–120 字）");
-                    let field = ui.text_edit_singleline(&mut name);
-                    if theme::primary(ui, "儲存名稱").clicked()
-                        || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+        ui: &mut egui::Ui,
+        project: &reelume_native::project::Project,
+    ) {
+        let id = project.id;
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), 34.0),
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                ui.spacing_mut().button_padding = vec2(6.0, 4.0);
+                if self.trash {
+                    if ui
+                        .add_enabled(
+                            !self.busy,
+                            egui::Button::image_and_text(
+                                self.icons.image("RotateCcw", 15.0, ACCENT),
+                                "還原專案",
+                            )
+                            .min_size(vec2(ui.available_width(), 34.0)),
+                        )
+                        .clicked()
                     {
-                        match self.rename_project(id, &name) {
-                            Ok(()) => saved = true,
-                            Err(e) => self.fail(e),
+                        if let Some(w) = &self.workspace
+                            && let Err(error) = w.move_to_trash(id, true)
+                        {
+                            self.fail(error);
                         }
+                        self.refresh();
                     }
-                    if self.error {
-                        ui.colored_label(egui::Color32::LIGHT_RED, &self.status);
-                    }
+                    return;
+                }
+                Icons::more_button(ui, "更多專案操作", |ui| {
+                    self.project_actions_menu(ui, project)
                 });
-            self.rename = if open && !saved {
-                Some((id, name))
-            } else {
-                None
-            };
-            if saved {
-                self.refresh();
+                if ui
+                    .add_enabled(
+                        !self.busy,
+                        egui::Button::image_and_text(
+                            self.icons.image("Pencil", 14.0, MUTED),
+                            "重新命名",
+                        )
+                        .frame_when_inactive(false)
+                        .min_size(vec2(82.0, 34.0)),
+                    )
+                    .clicked()
+                {
+                    self.name_existing_project(id, project.name.clone());
+                }
+                if ui
+                    .add_enabled(
+                        !self.busy,
+                        egui::Button::new(
+                            egui::RichText::new("開啟專案")
+                                .color(ACCENT)
+                                .font(bold(12.0)),
+                        )
+                        .fill(SELECTED)
+                        .stroke(Stroke::new(1.0, ACCENT.gamma_multiply(0.25)))
+                        .min_size(vec2(ui.available_width(), 34.0)),
+                    )
+                    .clicked()
+                {
+                    self.open_id(id);
+                }
+            },
+        );
+    }
+    fn project_actions_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        project: &reelume_native::project::Project,
+    ) {
+        ui.set_min_width(156.0);
+        let id = project.id;
+        let enabled = !self.busy && self.workspace.is_some();
+        if self
+            .icons
+            .menu_item(ui, "Copy", "複製專案", enabled, TEXT)
+            .clicked()
+        {
+            ui.close();
+            if let Some(w) = &self.workspace
+                && let Err(error) = w.duplicate(id)
+            {
+                self.fail(error);
             }
+            self.refresh();
+        }
+        if self
+            .icons
+            .menu_item(ui, "Upload", "打包專案", enabled, TEXT)
+            .clicked()
+        {
+            ui.close();
+            self.export_package(project.clone());
+        }
+        if self
+            .icons
+            .menu_item(ui, "History", "建立快照", enabled, TEXT)
+            .clicked()
+        {
+            ui.close();
+            if let Some(w) = &self.workspace {
+                match w.snapshot(project) {
+                    Ok(()) => self.info = Some("已建立專案快照".into()),
+                    Err(error) => self.fail(error),
+                }
+            }
+        }
+        if self
+            .icons
+            .menu_item(ui, "RotateCcw", "快照還原", enabled, TEXT)
+            .clicked()
+        {
+            ui.close();
+            if let Some(w) = &self.workspace {
+                match w.snapshots(id) {
+                    Ok(items) => self.snapshot_browser = Some((id, items)),
+                    Err(error) => self.fail(error),
+                }
+            }
+        }
+        ui.separator();
+        if self
+            .icons
+            .menu_item(ui, "Trash2", "移至回收區", enabled, DANGER)
+            .clicked()
+        {
+            ui.close();
+            if let Some(w) = &self.workspace
+                && let Err(error) = w.move_to_trash(id, false)
+            {
+                self.fail(error);
+            }
+            self.refresh();
         }
     }
     pub fn brand(&self, ui: &mut egui::Ui) {

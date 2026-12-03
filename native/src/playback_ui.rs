@@ -46,7 +46,14 @@ impl Reelume {
             return key;
         }
         let media = reelume_native::media_tools::preview_media(self.media());
-        if reelume_native::render::validate_export(&self.project, &media).is_err() {
+        if reelume_native::render::validate_export_range(
+            &self.project,
+            &media,
+            self.frame,
+            self.frame.saturating_add(1),
+        )
+        .is_err()
+        {
             return key;
         }
         let Some(w) = &self.workspace else {
@@ -78,6 +85,7 @@ impl Reelume {
         if let Some(cancel) = self.audio_preview_cancel.take() {
             cancel.store(true, Ordering::Relaxed);
         }
+        self.looping_range = false;
         self.audition_end = None;
         self.play_requested = false;
         self.preview_start = None;
@@ -88,8 +96,17 @@ impl Reelume {
             cancel.store(true, Ordering::Relaxed);
         }
     }
+    fn playback_bounds(&self) -> (u64, u64) {
+        self.project
+            .work_range()
+            .filter(|_| self.looping_range)
+            .unwrap_or((0, self.project.end()))
+    }
     fn preview_path(&self, start: u64) -> std::path::PathBuf {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        if self.looping_range {
+            self.playback_bounds().hash(&mut hasher);
+        }
         serde_json::to_vec(&self.project).unwrap().hash(&mut hasher);
         for m in self.media() {
             m.path.hash(&mut hasher);
@@ -104,12 +121,12 @@ impl Reelume {
             .root
             .join("cache")
             .join(format!(
-                "preview-{PREVIEW_SECONDS}s-{}-{start}.mp4",
+                "preview-v2-{PREVIEW_SECONDS}s-{}-{start}.mp4",
                 hasher.finish()
             ))
     }
     fn prepare_preview(&mut self, start: u64) {
-        if self.preview_cancel.is_some() || start >= self.project.end() {
+        if self.preview_cancel.is_some() || start >= self.playback_bounds().1 {
             return;
         }
         let path = self.preview_path(start);
@@ -124,7 +141,7 @@ impl Reelume {
         let rt = self.runtime.clone();
         let media = reelume_native::media_tools::preview_media(self.media());
         let tx = self.tx.clone();
-        let end = (start + PREVIEW_SECONDS * p.fps as u64).min(p.end());
+        let end = (start + PREVIEW_SECONDS * p.fps as u64).min(self.playback_bounds().1);
         std::thread::spawn(move || {
             let settings = reelume_native::render::ExportSettings {
                 resolution: 360,
@@ -174,6 +191,7 @@ impl Reelume {
                     c.source_in,
                     c.speed,
                     c.volume,
+                    c.extra.get("volumePoints"),
                     c.extra.get("audioFadeIn"),
                     c.extra.get("audioFadeOut"),
                     c.extra.get("denoise"),
@@ -187,6 +205,9 @@ impl Reelume {
             })
             .collect();
         let mut hash = std::collections::hash_map::DefaultHasher::new();
+        if self.looping_range {
+            self.project.work_range().hash(&mut hash);
+        }
         serde_json::to_vec(&(self.project.fps, self.project.end(), clips))
             .unwrap()
             .hash(&mut hash);
@@ -196,7 +217,12 @@ impl Reelume {
             .root
             .join("cache")
             .join(format!(
-                "audio-v1-{}-{}.wav",
+                "{}-{}-{}.wav",
+                if self.looping_range {
+                    "audio-loop"
+                } else {
+                    "audio-v2"
+                },
                 self.project.id,
                 hash.finish()
             ))
@@ -209,6 +235,7 @@ impl Reelume {
         self.audio_preview_cancel = Some(cancel.clone());
         let project = self.project.clone();
         let frame = self.frame;
+        let range = self.project.work_range().filter(|_| self.looping_range);
         let media = self.media();
         let runtime = self.runtime.clone();
         let tx = self.tx.clone();
@@ -220,16 +247,20 @@ impl Reelume {
             let result = (|| {
                 if !path.is_file() {
                     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                    reelume_native::render::preview_audio_mix(
-                        &runtime, &project, &media, &dir, &cancel,
+                    let (start, end) = range.unwrap_or((0, project.end()));
+                    reelume_native::render::preview_range_audio(
+                        &runtime, &project, &media, start, end, &dir, &cancel,
                     )?;
                     if cancel.load(Ordering::Relaxed) {
                         return Err("已取消播放".into());
                     }
                     std::fs::rename(dir.join("audio.wav"), &path).map_err(|e| e.to_string())?;
                 }
-                let audio =
-                    reelume_native::playback::PreparedAudio::open(&path, frame, project.fps)?;
+                let audio = if let Some((start, end)) = range {
+                    reelume_native::playback::PreparedAudio::looped(&path, start, end, project.fps)?
+                } else {
+                    reelume_native::playback::PreparedAudio::open(&path, frame, project.fps)?
+                };
                 Ok((path, audio))
             })();
             let _ = std::fs::remove_dir_all(dir);
@@ -251,14 +282,27 @@ impl Reelume {
                 self.playback = None;
                 self.playback_slow = false;
                 // Only retire this project's obsolete audio versions after accepting the new source.
-                let prefix = format!("audio-v1-{}-", self.project.id);
+                let prefixes = [
+                    format!("audio-v1-{}-", self.project.id),
+                    format!(
+                        "{}-{}-",
+                        if self.looping_range {
+                            "audio-loop"
+                        } else {
+                            "audio-v2"
+                        },
+                        self.project.id
+                    ),
+                ];
                 if let Ok(entries) = std::fs::read_dir(path.parent().unwrap()) {
                     for entry in entries.flatten() {
                         let old = entry.path();
                         if old != path
-                            && old
-                                .file_name()
-                                .is_some_and(|n| n.to_string_lossy().starts_with(&prefix))
+                            && old.file_name().is_some_and(|n| {
+                                prefixes
+                                    .iter()
+                                    .any(|prefix| n.to_string_lossy().starts_with(prefix))
+                            })
                             && old.extension().is_some_and(|s| s == "wav")
                         {
                             let _ = std::fs::remove_file(old);
@@ -280,7 +324,10 @@ impl Reelume {
         if self.home || self.busy || self.project.end() == 0 || self.workspace.is_none() {
             return;
         }
-        if let Err(e) = reelume_native::render::validate_export(&self.project, &self.media()) {
+        let (start, end) = self.playback_bounds();
+        if let Err(e) =
+            reelume_native::render::validate_export_range(&self.project, &self.media(), start, end)
+        {
             self.fail(e);
             return;
         }
@@ -336,6 +383,9 @@ impl Reelume {
             return;
         };
         let (frame, finished) = audio.position();
+        if frame < self.frame {
+            self.playback = None;
+        }
         self.frame = frame.min(self.project.end());
         let end = self
             .audition_end
@@ -354,7 +404,8 @@ impl Reelume {
             return;
         }
         let chunk = PREVIEW_SECONDS * self.project.fps as u64;
-        let start = frame / chunk * chunk;
+        let (lower, upper) = self.playback_bounds();
+        let start = lower + frame.saturating_sub(lower) / chunk * chunk;
         if self.playback_base != start {
             self.playback = None;
         }
@@ -375,7 +426,7 @@ impl Reelume {
                     Ok(video) => {
                         self.playback = Some(video);
                         self.playback_base = start;
-                        self.playback_end = (start + chunk).min(self.project.end());
+                        self.playback_end = (start + chunk).min(upper);
                     }
                     Err(e) => self.status = format!("畫面預覽暫時無法更新：{e}"),
                 }
@@ -425,6 +476,47 @@ mod tests {
         writer.finalize().unwrap();
     }
 
+    #[test]
+    #[ignore = "requires FFmpeg and system audio output"]
+    fn range_playback_repeats_without_leaving_the_selected_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = egui::Context::default();
+        let mut app = Reelume::with_workspace(&ctx, dir.path().into(), false);
+        let mut project = app.project.clone();
+        project.clips.push(reelume_native::editing::new_clip(
+            "shape",
+            "main",
+            0,
+            60,
+            "循環測試",
+        ));
+        project
+            .extra
+            .insert("workRange".into(), serde_json::json!([9, 21]));
+        app.activate(project);
+        app.frame = 9;
+        app.preview_muted = true;
+        app.looping_range = true;
+        app.start_playback();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut wraps = 0;
+        let mut last = app.frame;
+        while wraps < 3 && Instant::now() < deadline {
+            app.poll(&ctx);
+            app.playback_tick(&ctx);
+            assert!(!app.error, "{}", app.status);
+            assert!((9..21).contains(&app.frame));
+            if app.frame < last {
+                wraps += 1;
+            }
+            last = app.frame;
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(wraps, 3, "{}", app.status);
+        assert!(app.playing && app.looping_range);
+        app.stop_playback();
+        assert!(!app.playing && !app.looping_range);
+    }
     #[test]
     fn returning_home_cancels_pending_audio_and_ignores_late_completion() {
         let dir = tempfile::tempdir().unwrap();

@@ -8,6 +8,7 @@ pub const LOW: Color32 = Color32::from_rgb(18, 23, 29);
 pub const BORDER: Color32 = Color32::from_rgb(43, 52, 62);
 pub const TEXT: Color32 = Color32::from_rgb(233, 239, 243);
 pub const MUTED: Color32 = Color32::from_rgb(158, 172, 185);
+pub const DANGER: Color32 = Color32::from_rgb(245, 164, 161);
 pub fn install(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     for (name, bytes) in [
@@ -96,13 +97,54 @@ pub fn text(ui: &mut egui::Ui, s: impl Into<String>, size: f32, color: Color32) 
     ui.label(egui::RichText::new(s).size(size).color(color));
 }
 pub fn primary(ui: &mut egui::Ui, s: &str) -> egui::Response {
-    ui.add(
-        egui::Button::new(egui::RichText::new(s).color(BG).font(bold(12.0)))
-            .fill(ACCENT)
-            .stroke(egui::Stroke::NONE)
-            .corner_radius(8)
-            .min_size(egui::vec2(100.0, 38.0)),
+    ui.add(primary_button(s).min_size(egui::vec2(100.0, 38.0)))
+}
+pub fn primary_button(label: &str) -> egui::Button<'_> {
+    egui::Button::new(egui::RichText::new(label).color(BG).font(bold(12.0)))
+        .fill(ACCENT)
+        .stroke(egui::Stroke::NONE)
+        .corner_radius(8)
+}
+pub fn dialog(id: &str) -> egui::Modal {
+    egui::Modal::new(egui::Id::unique(id))
+        .backdrop_color(Color32::from_black_alpha(150))
+        .frame(
+            egui::Frame::new()
+                .fill(PANEL)
+                .stroke(egui::Stroke::new(1.0, BORDER))
+                .corner_radius(16)
+                .inner_margin(24)
+                .shadow(egui::epaint::Shadow {
+                    offset: [0, 12],
+                    blur: 32,
+                    spread: 0,
+                    color: Color32::from_black_alpha(125),
+                }),
+        )
+}
+pub fn dialog_actions(ui: &mut egui::Ui, action: egui::Button<'_>, enabled: bool) -> bool {
+    ui.add_space(8.0);
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), 38.0),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            let submit = ui
+                .add_enabled(enabled, action.min_size(egui::vec2(116.0, 38.0)))
+                .clicked();
+            if ui
+                .add(
+                    egui::Button::new("取消")
+                        .frame_when_inactive(false)
+                        .min_size(egui::vec2(76.0, 38.0)),
+                )
+                .clicked()
+            {
+                ui.close_kind(egui::UiKind::Modal);
+            }
+            submit
+        },
     )
+    .inner
 }
 pub fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(12.0);
@@ -294,7 +336,22 @@ impl Icons {
                 ACCENT,
             );
         }
-        let image_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(21.0, 21.0));
+        let show_label = rect.height() >= 38.0;
+        let center = if show_label {
+            rect.center() - egui::vec2(0.0, 7.0)
+        } else {
+            rect.center()
+        };
+        if show_label {
+            p.text(
+                rect.center_bottom() - egui::vec2(0.0, 2.0),
+                egui::Align2::CENTER_BOTTOM,
+                label,
+                FontId::proportional(11.0),
+                if active { TEXT } else { MUTED },
+            );
+        }
+        let image_rect = egui::Rect::from_center_size(center, egui::vec2(20.0, 20.0));
         p.image(
             self.0[icon].id(),
             image_rect,
@@ -353,6 +410,32 @@ impl Icons {
     pub fn image(&self, name: &str, size: f32, color: Color32) -> egui::Image<'static> {
         egui::Image::new((self.0[name].id(), egui::vec2(size, size))).tint(color)
     }
+    pub fn dialog_title(&self, ui: &mut egui::Ui, icon: &str, title: &str, color: Color32) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
+            ui.painter()
+                .rect_filled(rect, 11.0, color.gamma_multiply(0.16));
+            self.paint(ui.painter(), icon, rect.shrink(10.0), color);
+            ui.label(egui::RichText::new(title).font(bold(20.0)));
+        });
+    }
+    pub fn search_field(
+        &self,
+        ui: &mut egui::Ui,
+        query: &mut String,
+        hint: &'static str,
+        width: f32,
+    ) -> egui::Response {
+        ui.add(
+            egui::TextEdit::singleline(query)
+                .prefix(self.image("Search", 14.0, MUTED))
+                .hint_text(hint)
+                .align(egui::Align2::LEFT_CENTER)
+                .desired_width(width)
+                .min_size(egui::vec2(0.0, 32.0)),
+        )
+    }
     pub fn button(
         &self,
         ui: &mut egui::Ui,
@@ -400,6 +483,40 @@ impl Icons {
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
         response.on_hover_text(label).on_disabled_hover_text(label);
+    }
+    pub fn more_button(
+        ui: &mut egui::Ui,
+        label: &str,
+        contents: impl FnOnce(&mut egui::Ui),
+    ) -> egui::Response {
+        let button = egui::Button::new(egui::RichText::new("⋯").size(18.0).color(MUTED))
+            .frame_when_inactive(false)
+            .min_size(egui::vec2(32.0, 32.0));
+        let response = egui::menu::MenuButton::from_button(button)
+            .ui(ui, contents)
+            .0;
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+        response.on_hover_text(label)
+    }
+    pub fn menu_item(
+        &self,
+        ui: &mut egui::Ui,
+        icon: &str,
+        label: &str,
+        enabled: bool,
+        color: Color32,
+    ) -> egui::Response {
+        ui.add_enabled(
+            enabled,
+            egui::Button::image_and_text(
+                self.image(icon, 15.0, color),
+                egui::RichText::new(label).color(color),
+            )
+            .right_text(())
+            .frame_when_inactive(false)
+            .min_size(egui::vec2(ui.available_width(), 32.0)),
+        )
     }
     pub fn paint(&self, p: &egui::Painter, name: &str, rect: egui::Rect, color: Color32) {
         p.image(

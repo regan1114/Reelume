@@ -45,6 +45,7 @@ pub enum Event {
     ProxyDone(Result<MediaRecord>),
     BeatsDone(reelume_native::project::Clip, u32, Result<Vec<f64>>),
     LoudnessDone(reelume_native::project::Clip, Result<serde_json::Value>),
+    RelinkScan(Uuid, Result<reelume_native::relink::Scan>),
     Relinked(Uuid, Result<MediaRecord>),
     PortableImported(Result<reelume_native::portable::Prepared>),
     PortableExported(Result<PathBuf>),
@@ -104,6 +105,7 @@ pub struct Reelume {
     pub caption_pending: Vec<serde_json::Value>,
     pub fonts: Vec<serde_json::Value>,
     pub trim_origin: Option<(Uuid, bool, f32)>,
+    pub audio_fade_drag: Option<crate::editor::AudioFadeDrag>,
     pub revision: u64,
     pub composite_target: Option<(u64, u64, Instant)>,
     pub composite_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
@@ -136,6 +138,8 @@ pub struct Reelume {
     pub tab: Tab,
     pub media_search: String,
     pub filter: String,
+    pub(crate) media_to_remove: Option<Uuid>,
+    pub(crate) media_notice: Option<(String, Instant)>,
     pub logo_choice: Option<Uuid>,
     pub selected_marker: Option<String>,
     pub timeline_focus: Option<(u64, u64)>,
@@ -150,12 +154,15 @@ pub struct Reelume {
     pub close_prompt: bool,
     pub close_after_export: bool,
     pub export_remove_after_stop: Option<Uuid>,
-    pub rename: Option<(Uuid, String)>,
+    pub(crate) project_name: Option<crate::project_name_ui::ProjectNameDialog>,
     pub info: Option<String>,
     pub icons: Icons,
     pub textures: crate::texture_cache::TextureCache,
     pub zoom: f32,
     pub snap: bool,
+    pub relink_scan: Option<reelume_native::relink::Scan>,
+    pub looping_range: bool,
+    pub export_work_range: bool,
     pub audition_end: Option<u64>,
     pub preview_muted: bool,
     pub preview_fullscreen: bool,
@@ -231,6 +238,7 @@ impl Reelume {
                     .unwrap()
             }),
             trim_origin: None,
+            audio_fade_drag: None,
             revision: 0,
             composite_target: None,
             composite_cancel: None,
@@ -264,6 +272,8 @@ impl Reelume {
             media_search: String::new(),
             logo_choice: None,
             filter: "all".into(),
+            media_to_remove: None,
+            media_notice: None,
             selected_marker: None,
             timeline_focus: None,
             selected: None,
@@ -277,12 +287,15 @@ impl Reelume {
             close_prompt: false,
             close_after_export: false,
             export_remove_after_stop: None,
-            rename: None,
+            project_name: None,
             info: None,
             icons: Icons::new(ctx),
             textures: Default::default(),
             zoom: 55.0,
             snap: true,
+            relink_scan: None,
+            looping_range: false,
+            export_work_range: false,
             audition_end: None,
             preview_muted: false,
             preview_fullscreen: false,
@@ -386,6 +399,12 @@ impl Reelume {
         }
     }
     pub fn activate(&mut self, p: Project) {
+        self.project_name = None;
+        self.media_to_remove = None;
+        self.media_notice = None;
+        self.relink_scan = None;
+        self.export_work_range = false;
+        self.audio_fade_drag = None;
         self.fonts = reelume_native::fonts::list().unwrap_or_else(|_| self.fonts.clone());
         self.persist_review();
         self.selection.clear();
@@ -403,14 +422,17 @@ impl Reelume {
         self.playing = false;
         self.status = "已儲存至本機".into();
     }
-    pub fn create(&mut self) {
-        let p = Project::default();
-        if let Some(w) = &self.workspace {
-            match w.save(&p) {
-                Ok(()) => self.activate(p),
-                Err(e) => self.fail(e),
-            }
-        }
+    pub(crate) fn create_project(&mut self, name: String) -> Result<()> {
+        let p = Project {
+            name,
+            ..Project::default()
+        };
+        self.workspace.as_ref().ok_or("尚未開啟工作區")?.save(&p)?;
+        self.activate(p);
+        self.tab = Tab::Media;
+        self.media_search.clear();
+        self.filter = "all".into();
+        Ok(())
     }
     pub fn open_id(&mut self, id: Uuid) {
         if let Some(w) = &self.workspace {
@@ -556,22 +578,29 @@ impl Reelume {
         let audio = self.timeline_audio.take();
         let activity = self.playback_activity.take();
         let audition = self.audition_end;
+        let looping = self.looping_range;
         let playing = self.playing;
         self.edit(op);
         self.timeline_audio = audio;
         self.playback_activity = activity;
         self.playing = playing;
         self.audition_end = audition;
+        self.looping_range = playing && looping;
         // Live timing edits keep the audio clock and refresh the changed text at the current time.
         self.playback_slow = playing;
     }
     pub(crate) fn leave_editor(&mut self) {
+        self.project_name = None;
+        self.media_to_remove = None;
+        self.audio_fade_drag = None;
         self.stop_playback();
+        self.relink_scan = None;
         self.home = true;
         self.refresh();
     }
 
     pub fn changed(&mut self) {
+        self.media_notice = None;
         self.revision += 1;
         self.stop_playback();
         self.dirty = true;
@@ -580,6 +609,7 @@ impl Reelume {
         self.playing = false;
     }
     pub fn history(&mut self, redo: bool) {
+        self.audio_fade_drag = None;
         let next = if redo {
             self.redo.pop()
         } else {
@@ -619,6 +649,10 @@ impl Reelume {
         let Some(m) = self.media().into_iter().find(|m| m.id == id) else {
             return;
         };
+        if !m.path.is_file() {
+            self.fail("找不到來源檔案，請先重新連結素材");
+            return;
+        }
         let kind = if m.kind == "audio" { "audio" } else { "video" };
         if self
             .project
@@ -640,9 +674,11 @@ impl Reelume {
         c.media_id = Some(id);
         let selected = c.id;
         self.edit(|p| editing::insert_clip(p, c).map(|_| ()));
-        if !self.error {
+        if self.project.clips.iter().any(|c| c.id == selected) {
+            self.error = false;
             self.selection.clear();
             self.selected = Some(selected);
+            self.note_media("已加入時間軸");
         }
     }
     pub fn add_media(&mut self, id: Uuid, logo: bool) {
@@ -683,36 +719,7 @@ impl Reelume {
             self.fail("請先建立或解鎖適合的軌道");
             return;
         };
-        let mut c = editing::new_clip(
-            &m.kind,
-            &track,
-            if logo { 0 } else { self.frame },
-            if logo {
-                self.project.end().max(self.project.fps as u64 * 5)
-            } else {
-                (m.duration * self.project.fps as f64).round().max(1.0) as u64
-            },
-            &m.name,
-        );
-        c.media_id = Some(id);
-        if logo {
-            c.extra.insert("logo".into(), true.into());
-            c.extra.insert("scale".into(), 0.15.into());
-            c.extra.insert("x".into(), 0.38.into());
-            c.extra.insert("y".into(), (-0.35).into());
-            if let Some(w) = &self.workspace {
-                c.extra.extend(w.preferences.logo_style.clone());
-            }
-        }
-        let new = c.id;
-        self.edit(|p| {
-            if logo && !p.logo_media_ids.contains(&id) {
-                p.logo_media_ids.push(id)
-            }
-            editing::insert_clip(p, c).map(|_| ())
-        });
-        self.selection.clear();
-        self.selected = Some(new);
+        self.add_media_at(id, &track, self.frame);
     }
     pub fn add_text(&mut self, subtitle: bool) {
         let Some(track) = self
@@ -947,7 +954,7 @@ impl Reelume {
         });
     }
     pub fn choose_media(&mut self, logo: bool) {
-        let mut dialog = rfd::FileDialog::new();
+        let mut dialog = rfd::FileDialog::new().set_title("選擇要匯入的素材");
         if logo {
             dialog = dialog.add_filter("Logo 圖片", &["png", "jpg", "jpeg", "webp"]);
         }
@@ -1129,6 +1136,20 @@ impl Reelume {
                         Err(e) => self.fail(e),
                     }
                 }
+                Event::RelinkScan(id, result) => {
+                    self.busy = false;
+                    if !self.home && self.project.id == id {
+                        match result {
+                            Ok(scan) => {
+                                self.error = false;
+                                self.status =
+                                    format!("搜尋完成，共 {} 筆遺失素材可核對", scan.items.len());
+                                self.relink_scan = Some(scan);
+                            }
+                            Err(e) => self.fail(e),
+                        }
+                    }
+                }
                 Event::Relinked(id, result) => {
                     self.busy = false;
                     match result {
@@ -1146,7 +1167,9 @@ impl Reelume {
                                     Ok(()) => {
                                         self.textures.clear();
                                         self.failed_frames.clear();
+                                        self.error = false;
                                         self.changed();
+                                        self.note_media("已重新連結素材");
                                     }
                                     Err(e) => self.fail(e),
                                 }
@@ -1419,6 +1442,7 @@ impl Reelume {
                 Event::Imported(project, results, logo) => {
                     self.busy = false;
                     self.ai_cancel = None;
+                    let mut imported = 0;
                     for result in results {
                         match result {
                             Ok(mut m) => {
@@ -1463,6 +1487,7 @@ impl Reelume {
                                         self.project.logo_media_ids.push(id);
                                     }
                                     self.changed();
+                                    imported += 1;
                                 } else if let Ok(mut p) = w.load(project) {
                                     p.media_ids.push(id);
                                     if logo {
@@ -1475,6 +1500,9 @@ impl Reelume {
                             }
                             Err(e) => self.fail(e),
                         }
+                    }
+                    if imported > 0 && !logo {
+                        self.note_media(format!("已匯入 {imported} 個素材"));
                     }
                 }
             }
@@ -1580,18 +1608,23 @@ impl eframe::App for Reelume {
                 .map(|f| f.path().to_path_buf())
                 .collect::<Vec<_>>()
         });
-        if !paths.is_empty() && !self.busy {
+        if !paths.is_empty()
+            && !self.busy
+            && self.project_name.is_none()
+            && self.media_to_remove.is_none()
+            && self.relink_scan.is_none()
+        {
             if self.home {
-                self.create()
+                self.name_new_project(paths);
+            } else {
+                self.import_files(paths, false);
             }
-            self.import_files(paths, false)
         }
         if self.home {
             self.home_ui(root)
         } else {
             self.editor_ui(root)
         }
-        self.rename_dialog(&ctx);
         if let Some((id, items)) = self.snapshot_browser.clone() {
             let mut open = true;
             egui::Window::new("專案快照")
@@ -1668,7 +1701,7 @@ impl eframe::App for Reelume {
             }
         }
         self.close_dialog(&ctx);
-        if self.error {
+        if self.error && self.relink_scan.is_none() {
             egui::Window::new("操作提示")
                 .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -30.0])
                 .collapsible(false)
@@ -1681,6 +1714,9 @@ impl eframe::App for Reelume {
                     }
                 });
         }
+        self.project_name_dialog(&ctx);
+        self.media_remove_dialog(&ctx);
+        self.relink_dialog(&ctx);
     }
 }
 

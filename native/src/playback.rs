@@ -308,11 +308,13 @@ mod tests {
 pub struct TimelineAudio {
     player: rodio::Player,
     _device: rodio::MixerDeviceSink,
+    loop_frames: Option<u64>,
     start: u64,
     fps: u32,
 }
 pub struct PreparedAudio {
-    source: rodio::Decoder<std::io::BufReader<std::fs::File>>,
+    source: Box<dyn rodio::Source + Send>,
+    loop_frames: Option<u64>,
     start: u64,
     fps: u32,
 }
@@ -328,7 +330,25 @@ impl PreparedAudio {
         source
             .try_seek(Duration::from_secs_f64(start as f64 / fps as f64))
             .map_err(|e| format!("無法定位音訊：{e}"))?;
-        Ok(Self { source, start, fps })
+        Ok(Self {
+            source: Box::new(source),
+            start,
+            fps,
+            loop_frames: None,
+        })
+    }
+    pub fn looped(path: &Path, start: u64, end: u64, fps: u32) -> Result<Self> {
+        if start >= end || fps == 0 {
+            return Err("無效循環區段".into());
+        }
+        let file = std::io::BufReader::new(std::fs::File::open(path).map_err(|e| e.to_string())?);
+        let source = rodio::Decoder::new_looped(file).map_err(|e| e.to_string())?;
+        Ok(Self {
+            source: Box::new(source),
+            start,
+            fps,
+            loop_frames: Some(end - start),
+        })
     }
 }
 impl TimelineAudio {
@@ -336,7 +356,12 @@ impl TimelineAudio {
         Self::from_prepared(PreparedAudio::open(path, start, fps)?)
     }
     pub fn from_prepared(prepared: PreparedAudio) -> Result<Self> {
-        let PreparedAudio { source, start, fps } = prepared;
+        let PreparedAudio {
+            source,
+            start,
+            fps,
+            loop_frames,
+        } = prepared;
         let device = rodio::DeviceSinkBuilder::open_default_sink()
             .map_err(|e| format!("無法開啟聲音輸出：{e}"))?;
         let player = rodio::Player::connect_new(device.mixer());
@@ -345,6 +370,7 @@ impl TimelineAudio {
         Ok(Self {
             player,
             _device: device,
+            loop_frames,
             start,
             fps,
         })
@@ -356,8 +382,9 @@ impl TimelineAudio {
         self.player.set_volume(value);
     }
     pub fn position(&self) -> (u64, bool) {
+        let elapsed = (self.player.get_pos().as_secs_f64() * self.fps as f64).floor() as u64;
         (
-            self.start + (self.player.get_pos().as_secs_f64() * self.fps as f64).floor() as u64,
+            self.start + self.loop_frames.map_or(elapsed, |n| elapsed % n),
             self.player.empty(),
         )
     }
@@ -373,6 +400,35 @@ mod audio_seek_tests {
     use super::*;
     use std::io::{Seek, SeekFrom, Write};
 
+    #[test]
+    fn prepared_loop_repeats_range_audio_at_each_boundary() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("range.wav");
+        let mut wav = hound::WavWriter::create(
+            &path,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 48000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for i in 0..1600 {
+            wav.write_sample(if i < 800 { 16384i16 } else { -8192i16 })
+                .unwrap();
+        }
+        wav.finalize().unwrap();
+        let mut prepared = PreparedAudio::looped(&path, 45, 46, 30).unwrap();
+        assert_eq!(prepared.loop_frames, Some(1));
+        for i in 0..4800 {
+            let expected = if i % 1600 < 800 { 0.5 } else { -0.25 };
+            assert!(
+                (prepared.source.next().unwrap() - expected).abs() < 0.001,
+                "sample {i}"
+            );
+        }
+    }
     #[test]
     fn prepared_audio_seeks_into_a_long_wav_without_streaming_the_prefix() {
         let dir = tempfile::tempdir().unwrap();

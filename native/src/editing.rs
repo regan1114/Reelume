@@ -34,6 +34,23 @@ pub fn new_clip(kind: &str, track: &str, start: u64, duration: u64, name: &str) 
 pub fn number(c: &Clip, key: &str, default: f64) -> f64 {
     c.extra.get(key).and_then(Value::as_f64).unwrap_or(default)
 }
+pub fn audio_fade_frames(c: &Clip, key: &str) -> f64 {
+    number(c, key, 0.0).clamp(0.0, c.duration as f64)
+}
+pub fn audio_fade_gain(c: &Clip, frame: f64) -> f64 {
+    let fade = |elapsed: f64, duration: f64| {
+        if duration <= 0.0 {
+            1.0
+        } else {
+            0.5 - 0.5 * (std::f64::consts::PI * (elapsed / duration).clamp(0.0, 1.0)).cos()
+        }
+    };
+    fade(frame, audio_fade_frames(c, "audioFadeIn"))
+        * fade(
+            c.duration as f64 - frame,
+            audio_fade_frames(c, "audioFadeOut"),
+        )
+}
 pub fn text<'a>(c: &'a Clip, key: &str, default: &'a str) -> &'a str {
     c.extra.get(key).and_then(Value::as_str).unwrap_or(default)
 }

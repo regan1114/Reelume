@@ -72,6 +72,39 @@ fn n(x: f64) -> String {
 fn flag(c: &Clip, k: &str) -> bool {
     c.extra.get(k).and_then(Value::as_bool).unwrap_or(false)
 }
+fn audio_volume_filters(c: &Clip, elapsed: f64, fps: f64) -> String {
+    let gain = c
+        .extra
+        .get("loudness")
+        .and_then(|v| v["gainDb"].as_f64())
+        .unwrap_or(0.0);
+    let mut filters = format!("volume={}", n(c.volume * 10f64.powf(gain / 20.0)));
+    if let Ok(points) = crate::volume::read(c)
+        && !points.is_empty()
+    {
+        let time = format!("({:.9}+t*{:.9})", c.source_in + elapsed * c.speed, c.speed);
+        let gain = crate::volume::expression(&points, &time);
+        filters += &format!(",asetpts=PTS-STARTPTS,aeval=exprs='val(ch)*{gain}':c=same");
+    }
+    let fade_in = crate::editing::audio_fade_frames(c, "audioFadeIn") / fps;
+    let fade_out = crate::editing::audio_fade_frames(c, "audioFadeOut") / fps;
+    if fade_in > 0.0 || fade_out > 0.0 {
+        // Keep fades on clip time when a preview/export segment starts partway through it.
+        filters += &format!(",asetpts=PTS-STARTPTS+{}/TB", n(elapsed));
+        if fade_in > 0.0 {
+            filters += &format!(",afade=t=in:st=0:d={}:curve=hsin", n(fade_in));
+        }
+        if fade_out > 0.0 {
+            filters += &format!(
+                ",afade=t=out:st={}:d={}:curve=hsin",
+                n(c.duration as f64 / fps - fade_out),
+                n(fade_out)
+            );
+        }
+        filters += ",asetpts=PTS-STARTPTS";
+    }
+    filters
+}
 fn hex(s: &str) -> Result<&str> {
     if s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(s)
@@ -197,12 +230,21 @@ pub fn fonts_root() -> PathBuf {
         .join("resources/fonts")
 }
 pub fn validate_export(p: &Project, media: &[MediaRecord]) -> Result<()> {
+    validate_export_range(p, media, 0, p.end())
+}
+pub fn validate_export_range(p: &Project, media: &[MediaRecord], from: u64, to: u64) -> Result<()> {
     p.validate()?;
     if p.end() == 0 {
         return Err("請先加入片段".into());
     }
+    if from >= to || to > p.end() {
+        return Err("時間區段無效".into());
+    }
     for c in &p.clips {
-        if p.tracks.iter().any(|t| t.id == c.track_id && t.hidden) {
+        if c.start >= to
+            || c.start + c.duration <= from
+            || p.tracks.iter().any(|t| t.id == c.track_id && t.hidden)
+        {
             continue;
         }
         if let Some(id) = c.media_id {
@@ -527,26 +569,8 @@ fn render_segment(
             layer += 1;
         }
         if has_audio && !track.muted && c.volume > 0.0 {
-            let gain = c
-                .extra
-                .get("loudness")
-                .and_then(|v| v["gainDb"].as_f64())
-                .unwrap_or(0.0);
-            let mut volume = n(c.volume * 10f64.powf(gain / 20.0));
-            let local = format!("(t+{})", n(elapsed));
-            let fi = number(c, "audioFadeIn", 0.0);
-            let fo = number(c, "audioFadeOut", 0.0);
-            if fi > 0.0 {
-                volume += &format!("*clip({local}/{},0,1)", n(fi / fps));
-            }
-            if fo > 0.0 {
-                volume += &format!(
-                    "*clip(({}-{local})/{},0,1)",
-                    n(c.duration as f64 / fps),
-                    n(fo / fps)
-                );
-            }
-            filters.push(format!("[{idx}:a]asetpts=PTS-STARTPTS,{},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration={},{}volume='{volume}':eval=frame,adelay={}S:all=1[a{idx}]",tempo(c.speed),n(length),if flag(c,"denoise"){"afftdn=nf=-25,"}else{""},(delay*48000.0).round()));
+            let volume = audio_volume_filters(c, elapsed, fps);
+            filters.push(format!("[{idx}:a]asetpts=PTS-STARTPTS,{},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration={},{}{volume},adelay={}S:all=1[a{idx}]",tempo(c.speed),n(length),if flag(c,"denoise"){"afftdn=nf=-25,"}else{""},(delay*48000.0).round()));
             audio.push(format!("[a{idx}]"));
         }
         idx += 1;
@@ -667,7 +691,7 @@ pub fn export_resumable(
         progress,
     )
 }
-fn render_range(
+pub(crate) fn render_range(
     rt: &Runtime,
     p: &Project,
     media: &[MediaRecord],
@@ -679,10 +703,7 @@ fn render_range(
     cancel: &AtomicBool,
     mut progress: impl FnMut(f64),
 ) -> Result<()> {
-    if range_to <= range_from || range_to > p.end() {
-        return Err("預覽範圍無效".into());
-    }
-    validate_export(p, media)?;
+    validate_export_range(p, media, range_from, range_to)?;
     output_size(p, settings.resolution)?;
     let parent = destination.parent().ok_or("無效匯出路徑")?;
     if let Ok(dest) = destination.canonicalize() {
@@ -707,7 +728,7 @@ fn render_range(
             .collect();
         let mut list = String::new();
         for (i, (from, to)) in plan.iter().enumerate() {
-            let filename = format!("segment-{i}.mov");
+            let filename = format!("segment-v2-{i}.mov");
             let expected = (*to - *from) as f64 / p.fps as f64;
             let reusable = work.is_some()
                 && dir.join(&filename).is_file()
@@ -717,7 +738,7 @@ fn render_range(
                         && output_size(p, settings.resolution).ok() == Some((m.width, m.height))
                 });
             if !reusable {
-                let partial = format!("segment-{i}.partial.mov");
+                let partial = format!("segment-v2-{i}.partial.mov");
                 render_segment(
                     rt,
                     p,
@@ -825,12 +846,23 @@ pub fn preview_audio_mix(
     dir: &Path,
     cancel: &AtomicBool,
 ) -> Result<()> {
+    preview_range_audio(rt, p, media, 0, p.end(), dir, cancel)
+}
+pub fn preview_range_audio(
+    rt: &Runtime,
+    p: &Project,
+    media: &[MediaRecord],
+    start: u64,
+    end: u64,
+    dir: &Path,
+    cancel: &AtomicBool,
+) -> Result<()> {
     audio_mix_channels(
         rt,
         p,
         media,
-        0.0,
-        p.end() as f64 / p.fps as f64,
+        start as f64 / p.fps as f64,
+        end as f64 / p.fps as f64,
         48000,
         2,
         dir,
@@ -904,26 +936,8 @@ fn audio_mix_channels(
             "-i".into(),
             m.path.to_string_lossy().into_owned(),
         ]);
-        let gain = c
-            .extra
-            .get("loudness")
-            .and_then(|v| v["gainDb"].as_f64())
-            .unwrap_or(0.0);
-        let mut volume = n(c.volume * 10f64.powf(gain / 20.0));
-        let local = format!("(t+{})", n(elapsed));
-        let fi = number(c, "audioFadeIn", 0.0);
-        let fo = number(c, "audioFadeOut", 0.0);
-        if fi > 0.0 {
-            volume += &format!("*clip({local}/{},0,1)", n(fi / fps));
-        }
-        if fo > 0.0 {
-            volume += &format!(
-                "*clip(({}-{local})/{},0,1)",
-                n(c.duration as f64 / fps),
-                n(fo / fps)
-            );
-        }
-        graph.push(format!("[{idx}:a]asetpts=PTS-STARTPTS,{},aresample={rate},aformat=sample_fmts=fltp:channel_layouts={layout},atrim=duration={},{}volume='{volume}':eval=frame,adelay={}S:all=1[a{idx}]",tempo(c.speed),n(length),if flag(c,"denoise"){"afftdn=nf=-25,"}else{""},(delay*rate as f64).round()));
+        let volume = audio_volume_filters(c, elapsed, fps);
+        graph.push(format!("[{idx}:a]asetpts=PTS-STARTPTS,{},aresample={rate},aformat=sample_fmts=fltp:channel_layouts={layout},atrim=duration={},{}{volume},adelay={}S:all=1[a{idx}]",tempo(c.speed),n(length),if flag(c,"denoise"){"afftdn=nf=-25,"}else{""},(delay*rate as f64).round()));
         audio.push(format!("[a{idx}]"));
         idx += 1;
     }
@@ -955,7 +969,7 @@ pub fn preview_frame(
     root: &Path,
     cancel: &AtomicBool,
 ) -> Result<Vec<u8>> {
-    validate_export(p, media)?;
+    validate_export_range(p, media, frame, frame.saturating_add(1))?;
     let dir = root.join(format!("frame-{}", Uuid::new_v4()));
     fs::create_dir(&dir).map_err(|e| e.to_string())?;
     let result = (|| {

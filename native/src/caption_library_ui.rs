@@ -2,7 +2,7 @@ use crate::app::Reelume;
 use eframe::egui;
 use reelume_native::{editing, lyrics_timeline::Timeline, project::Clip};
 impl Reelume {
-    pub fn caption_library(&mut self, ui: &mut egui::Ui) {
+    pub fn caption_exchange_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("字幕資料交換", |ui| {
             if ui.button("匯入 Timeline JSON").clicked() {
                 if let Some(path) = rfd::FileDialog::new()
@@ -56,6 +56,10 @@ impl Reelume {
                 self.export_caption_batch(&clips, &pending, "json");
             }
         });
+    }
+
+    pub fn caption_library(&mut self, ui: &mut egui::Ui) {
+        self.caption_exchange_menu(ui);
         crate::theme::section(ui, "專案文字");
         let selected = self.selected_ids();
         if ui
@@ -69,22 +73,26 @@ impl Reelume {
             .ctx()
             .data_mut(|d| d.get_temp::<String>(search_id))
             .unwrap_or_default();
-        ui.add(egui::TextEdit::singleline(&mut query).hint_text("搜尋文字與字幕"));
+        ui.add(
+            egui::TextEdit::singleline(&mut query)
+                .desired_width(ui.available_width())
+                .hint_text("搜尋文字與字幕"),
+        );
         ui.ctx()
             .data_mut(|d| d.insert_temp(search_id, query.clone()));
+        let needle = query.trim().to_lowercase();
         let mut clips: Vec<_> = self
             .project
             .clips
             .iter()
-            .filter(|c| {
-                c.kind == "text"
-                    && editing::text(c, "text", &c.name)
-                        .to_lowercase()
-                        .contains(&query.trim().to_lowercase())
+            .filter(|c| c.kind == "text")
+            .filter_map(|c| {
+                let text = editing::text(c, "text", &c.name);
+                (needle.is_empty() || text.to_lowercase().contains(&needle))
+                    .then(|| (c.id, c.start, text.to_owned()))
             })
-            .cloned()
             .collect();
-        clips.sort_by_key(|c| c.start);
+        clips.sort_by_key(|&(_, start, _)| start);
         ui.small(format!("{} 則符合條件", clips.len()));
         if clips.is_empty() {
             ui.label(if query.trim().is_empty() {
@@ -97,38 +105,40 @@ impl Reelume {
             .id_salt("caption-list")
             .max_height(220.0)
             .show(ui, |ui| {
-                for c in clips {
-                    ui.push_id(c.id, |ui| {
-                        ui.horizontal(|ui| {
-                            let label = format!(
-                                "{:.1}s  {}",
-                                c.start as f64 / self.project.fps as f64,
-                                editing::text(&c, "text", &c.name)
-                            );
-                            let width = (ui.available_width() - 38.0).max(80.0);
-                            if ui
-                                .add_sized(
-                                    [width, 34.0],
-                                    egui::Button::new(egui::RichText::new(label).size(11.0))
-                                        .selected(self.selected == Some(c.id))
-                                        .truncate(),
-                                )
-                                .on_hover_text(editing::text(&c, "text", &c.name))
-                                .clicked()
-                            {
-                                self.stop_playback();
-                                self.frame = c.start;
-                                self.selected = Some(c.id);
-                                self.selection.clear();
-                            }
-                            if self
-                                .icons
-                                .button(ui, "Trash2", "刪除此段文字", true)
-                                .clicked()
-                            {
-                                self.edit(|p| reelume_native::selection::remove(p, &[c.id]));
-                            }
-                        });
+                let row_width = ui.available_width();
+                ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+                ui.spacing_mut().button_padding = egui::vec2(4.0, 3.0);
+                for (id, start, text) in clips {
+                    ui.push_id(id, |ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(row_width, 32.0),
+                            egui::Layout::right_to_left(egui::Align::Min),
+                            |ui| {
+                                if self
+                                    .icons
+                                    .button(ui, "Trash2", "刪除此段文字", true)
+                                    .clicked()
+                                {
+                                    self.edit(|p| reelume_native::selection::remove(p, &[id]));
+                                }
+                                let label = format!(
+                                    "{:.1}s  {text}",
+                                    start as f64 / self.project.fps as f64
+                                );
+                                let row = egui::Button::new(())
+                                    .left_text(egui::RichText::new(label).size(12.0))
+                                    .gap(0.0)
+                                    .wrap()
+                                    .min_size(egui::vec2(ui.available_width(), 32.0))
+                                    .selected(self.selected == Some(id));
+                                if ui.add(row).on_hover_text(&text).clicked() {
+                                    self.stop_playback();
+                                    self.frame = start;
+                                    self.selected = Some(id);
+                                    self.selection.clear();
+                                }
+                            },
+                        );
                     });
                 }
             });

@@ -200,3 +200,46 @@ fn snapshot_restore_preserves_current_version_and_rejects_other_project() {
     assert_eq!(w.load(p.id).unwrap().name, "新版");
     assert!(w.restore_snapshot(Uuid::new_v4(), &path).is_err());
 }
+
+#[test]
+fn batch_relink_reviews_duplicates_and_applies_all_selected_files_atomically() {
+    use reelume_native::{media::Runtime, relink};
+    let temp = tempfile::tempdir().unwrap();
+    let folder = temp.path().canonicalize().unwrap();
+    let root = folder.join("workspace");
+    let mut w = Workspace::open(root.clone()).unwrap();
+    let rt = Runtime::discover();
+    let moved = folder.join("moved");
+    let sub = moved.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let mut ids = vec![];
+    for name in ["unique.png", "ambiguous.png", "absent.png"] {
+        let old = folder.join(name);
+        image::RgbImage::new(12, 8).save(&old).unwrap();
+        let m = rt.probe(&old).unwrap();
+        ids.push(m.id);
+        w.register_media(m).unwrap();
+        std::fs::rename(&old, moved.join(name)).unwrap();
+    }
+    std::fs::rename(moved.join("absent.png"), folder.join("elsewhere.png")).unwrap();
+    std::fs::copy(moved.join("ambiguous.png"), sub.join("ambiguous.png")).unwrap();
+    let mut scan = relink::scan(&rt, w.media.clone(), &moved).unwrap();
+    assert_eq!(scan.items[0].selected, Some(0));
+    assert_eq!(scan.items[1].candidates.len(), 2);
+    assert_eq!(scan.items[1].selected, None);
+    assert!(scan.items[2].candidates.is_empty());
+    scan.items[1].selected = Some(1);
+    let candidate = scan.items[1].candidates[1].path.clone();
+    let held = folder.join("hold.png");
+    std::fs::rename(&candidate, &held).unwrap();
+    assert!(w.apply_relinks(&scan).is_err());
+    assert_eq!(w.media[0].path, folder.join("unique.png"));
+    std::fs::rename(&held, &candidate).unwrap();
+    assert_eq!(w.apply_relinks(&scan).unwrap(), 2);
+    drop(w);
+    let w = Workspace::open(root).unwrap();
+    assert_eq!(w.media.iter().map(|m| m.id).collect::<Vec<_>>(), ids);
+    assert_eq!(w.media[0].path, moved.join("unique.png"));
+    assert_eq!(w.media[1].path, candidate);
+    assert!(!w.media[2].path.exists());
+}

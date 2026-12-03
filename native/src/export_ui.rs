@@ -10,175 +10,218 @@ impl Reelume {
             return;
         }
         let mut open = true;
-        egui::Window::new("匯出影片")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .default_width(420.0)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
-                ui.label(&self.project.name);
-                if !self.export_warnings.is_empty() {
-                    ui.collapsing(
-                        format!(
-                            "{} 筆匯出紀錄無法讀取，其餘工作可正常使用",
-                            self.export_warnings.len()
-                        ),
-                        |ui| {
-                            ui.set_max_width(420.0);
-                            for warning in &self.export_warnings {
-                                ui.label(warning);
-                            }
-                        },
-                    );
+        egui::Window::new(if self.home {
+            "匯出佇列"
+        } else {
+            "匯出影片"
+        })
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .default_width(420.0)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            if !self.home {
+                ui.heading(&self.project.name);
+            }
+            if !self.export_warnings.is_empty() {
+                ui.collapsing(
+                    format!(
+                        "{} 筆匯出紀錄無法讀取，其餘工作可正常使用",
+                        self.export_warnings.len()
+                    ),
+                    |ui| {
+                        ui.set_max_width(420.0);
+                        for warning in &self.export_warnings {
+                            ui.label(warning);
+                        }
+                    },
+                );
+            }
+            if let Some(cancel) = &self.export_cancel {
+                if let Some(job) = self.export_jobs.iter().find(|job| job.state == "running") {
+                    ui.label(format!("正在匯出「{}」", job.project.name));
                 }
-                if let Some(cancel) = &self.export_cancel {
-                    ui.add(egui::ProgressBar::new(self.export_progress as f32).show_percentage());
-                    ui.label("正在合成影片與音軌，原檔會保留到匯出成功。");
-                    if cancel.load(Ordering::Relaxed) {
-                        ui.label("正在停止處理並保存進度…");
-                    }
-                    if ui
-                        .add_enabled(
-                            !cancel.load(Ordering::Relaxed),
-                            egui::Button::new("暫停匯出（保留進度）")
-                                .min_size(egui::vec2(200.0, 44.0)),
-                        )
-                        .clicked()
-                    {
-                        cancel.store(true, Ordering::Relaxed);
-                    }
-                    if ui
-                        .add_enabled(
-                            !cancel.load(Ordering::Relaxed),
-                            egui::Button::new("取消匯出（移除進度）")
-                                .min_size(egui::vec2(200.0, 44.0)),
-                        )
-                        .clicked()
-                    {
-                        self.export_remove_after_stop = self
-                            .export_jobs
-                            .iter()
-                            .find(|j| j.state == "running")
-                            .map(|j| j.id);
-                        cancel.store(true, Ordering::Relaxed);
-                    }
+                ui.add(egui::ProgressBar::new(self.export_progress as f32).show_percentage());
+                ui.label("正在合成影片與音軌，原檔會保留到匯出成功。");
+                if cancel.load(Ordering::Relaxed) {
+                    ui.label("正在停止處理並保存進度…");
                 }
+                if ui
+                    .add_enabled(
+                        !cancel.load(Ordering::Relaxed),
+                        egui::Button::new("暫停匯出（保留進度）").min_size(egui::vec2(200.0, 44.0)),
+                    )
+                    .clicked()
                 {
-                    ui.horizontal(|ui| {
-                        ui.label("解析度");
-                        for r in [720, 1080, 2160] {
-                            ui.selectable_value(
-                                &mut self.export_settings.resolution,
-                                r,
-                                format!("{r}p"),
-                            );
-                        }
-                    });
-                    ui.checkbox(&mut self.export_settings.high_quality, "高畫質（較大檔案）");
-                    ui.checkbox(
-                        &mut self.export_settings.hardware,
-                        "使用 macOS VideoToolbox 編碼",
-                    );
-                    ui.label("MP4 · H.264 · AAC");
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(
-                                !self.busy || self.export_cancel.is_some(),
-                                egui::Button::new("選擇位置並加入佇列"),
-                            )
-                            .clicked()
-                        {
-                            self.start_export();
-                        }
-                        if ui
-                            .button("關閉視窗")
-                            .on_hover_text("只關閉視窗，匯出仍會繼續")
-                            .clicked()
-                        {
-                            self.export_open = false;
-                        }
+                    cancel.store(true, Ordering::Relaxed);
+                }
+                if ui
+                    .add_enabled(
+                        !cancel.load(Ordering::Relaxed),
+                        egui::Button::new("取消匯出（移除進度）").min_size(egui::vec2(200.0, 44.0)),
+                    )
+                    .clicked()
+                {
+                    self.export_remove_after_stop = self
+                        .export_jobs
+                        .iter()
+                        .find(|j| j.state == "running")
+                        .map(|j| j.id);
+                    cancel.store(true, Ordering::Relaxed);
+                }
+            }
+            if !self.home {
+                if let Some((start, end)) = self.project.work_range() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.selectable_value(&mut self.export_work_range, false, "完整影片");
+                        ui.selectable_value(
+                            &mut self.export_work_range,
+                            true,
+                            format!(
+                                "所選區段 · {:.2} 秒",
+                                (end - start) as f64 / self.project.fps as f64
+                            ),
+                        );
                     });
                 }
-                if self.export_cancel.is_some() {
-                    ui.label("關閉此視窗會繼續匯出，可從頂端「匯出進度」重新開啟。");
+                ui.horizontal(|ui| {
+                    ui.label("解析度");
+                    for r in [720, 1080, 2160] {
+                        ui.selectable_value(
+                            &mut self.export_settings.resolution,
+                            r,
+                            format!("{r}p"),
+                        );
+                    }
+                });
+                ui.checkbox(&mut self.export_settings.high_quality, "高畫質（較大檔案）");
+                ui.checkbox(
+                    &mut self.export_settings.hardware,
+                    "使用 macOS VideoToolbox 編碼",
+                );
+                if let Ok((width, height)) = reelume_native::render::output_size(
+                    &self.project,
+                    self.export_settings.resolution,
+                ) {
+                    ui.label(format!(
+                        "{width} × {height} · {} fps · MP4 / H.264 / AAC",
+                        self.project.fps
+                    ));
                 }
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .max_height(230.0)
-                    .show(ui, |ui| {
-                        for job in self.export_jobs.clone() {
-                            ui.horizontal(|ui| {
-                                let state = match job.state.as_str() {
-                                    "queued" => "排隊中",
-                                    "running" => "匯出中",
-                                    "paused" => "已暫停",
-                                    "failed" => "失敗",
-                                    _ => "已完成",
-                                };
-                                ui.label(format!("{} · {state}", job.project.name));
-                                if job.destination.is_file() && job.state == "completed" {
-                                    if ui.small_button("顯示成品").clicked() {
-                                        crate::platform::reveal(&job.destination);
-                                    }
-                                    if ui.small_button("另存成品").clicked() {
-                                        if let Some(path) = rfd::FileDialog::new()
-                                            .set_file_name(
-                                                job.destination
-                                                    .file_name()
-                                                    .unwrap_or_default()
-                                                    .to_string_lossy(),
-                                            )
-                                            .save_file()
-                                        {
-                                            if path != job.destination {
-                                                match std::fs::copy(&job.destination, &path) {
-                                                    Ok(_) => self.status = "已另存成品".into(),
-                                                    Err(e) => self.fail(e),
-                                                }
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            self.project.end() > 0 && (!self.busy || self.export_cancel.is_some()),
+                            egui::Button::new("選擇位置並加入佇列"),
+                        )
+                        .clicked()
+                    {
+                        self.start_export();
+                    }
+                });
+            }
+            if ui
+                .button("關閉視窗")
+                .on_hover_text("只關閉視窗，匯出仍會繼續")
+                .clicked()
+            {
+                self.export_open = false;
+            }
+            if self.export_cancel.is_some() {
+                ui.label(if self.home {
+                    "關閉視窗後會繼續匯出，可從首頁的匯出佇列查看進度。"
+                } else {
+                    "關閉此視窗會繼續匯出，可從頂端「匯出進度」重新開啟。"
+                });
+            }
+            ui.separator();
+            ui.label(format!("匯出工作（{}）", self.export_jobs.len()));
+            if self.export_jobs.is_empty() {
+                ui.weak("目前沒有匯出工作");
+            }
+            egui::ScrollArea::vertical()
+                .max_height(230.0)
+                .show(ui, |ui| {
+                    for job in self.export_jobs.clone() {
+                        ui.horizontal_wrapped(|ui| {
+                            let state = match job.state.as_str() {
+                                "queued" => "排隊中",
+                                "running" => "匯出中",
+                                "paused" => "已暫停",
+                                "failed" => "失敗",
+                                _ => "已完成",
+                            };
+                            let range = job
+                                .range
+                                .map(|(a, b)| {
+                                    format!(
+                                        " · {:.2}–{:.2} 秒",
+                                        a as f64 / job.project.fps as f64,
+                                        b as f64 / job.project.fps as f64
+                                    )
+                                })
+                                .unwrap_or_default();
+                            ui.label(format!("{}{range} · {state}", job.project.name));
+                            if job.destination.is_file() && job.state == "completed" {
+                                if ui.small_button("顯示成品").clicked() {
+                                    crate::platform::reveal(&job.destination);
+                                }
+                                if ui.small_button("另存成品").clicked() {
+                                    if let Some(path) = rfd::FileDialog::new()
+                                        .set_file_name(
+                                            job.destination
+                                                .file_name()
+                                                .unwrap_or_default()
+                                                .to_string_lossy(),
+                                        )
+                                        .save_file()
+                                    {
+                                        if path != job.destination {
+                                            match std::fs::copy(&job.destination, &path) {
+                                                Ok(_) => self.status = "已另存成品".into(),
+                                                Err(e) => self.fail(e),
                                             }
                                         }
                                     }
                                 }
-                                if job.state != "running" && ui.small_button("移除工作").clicked()
-                                {
-                                    if let Some(w) = &self.workspace {
-                                        match job.remove(&w.root) {
-                                            Ok(()) => self.export_jobs.retain(|j| j.id != job.id),
-                                            Err(e) => self.fail(e),
-                                        }
-                                    }
-                                }
-                                if ["paused", "failed"].contains(&job.state.as_str())
-                                    && ui
-                                        .add_enabled(!self.busy, egui::Button::new("繼續"))
-                                        .clicked()
-                                {
-                                    if let Some(w) = &self.workspace {
-                                        let mut next = job.clone();
-                                        next.state = "queued".into();
-                                        match next.save(&w.root) {
-                                            Ok(()) => {
-                                                if let Some(j) = self
-                                                    .export_jobs
-                                                    .iter_mut()
-                                                    .find(|j| j.id == job.id)
-                                                {
-                                                    *j = next;
-                                                }
-                                                self.run_next_export();
-                                            }
-                                            Err(e) => self.fail(e),
-                                        }
-                                    }
-                                }
-                            });
-                            if let Some(error) = &job.error {
-                                ui.small(error);
                             }
+                            if job.state != "running" && ui.small_button("移除工作").clicked() {
+                                if let Some(w) = &self.workspace {
+                                    match job.remove(&w.root) {
+                                        Ok(()) => self.export_jobs.retain(|j| j.id != job.id),
+                                        Err(e) => self.fail(e),
+                                    }
+                                }
+                            }
+                            if ["paused", "failed"].contains(&job.state.as_str())
+                                && ui
+                                    .add_enabled(!self.busy, egui::Button::new("繼續"))
+                                    .clicked()
+                            {
+                                if let Some(w) = &self.workspace {
+                                    let mut next = job.clone();
+                                    next.state = "queued".into();
+                                    match next.save(&w.root) {
+                                        Ok(()) => {
+                                            if let Some(j) =
+                                                self.export_jobs.iter_mut().find(|j| j.id == job.id)
+                                            {
+                                                *j = next;
+                                            }
+                                            self.run_next_export();
+                                        }
+                                        Err(e) => self.fail(e),
+                                    }
+                                }
+                            }
+                        });
+                        if let Some(error) = &job.error {
+                            ui.small(error);
                         }
-                    });
-            });
+                    }
+                });
+        });
         self.export_open &= open;
     }
     pub(crate) fn pause_export_and_close(&mut self) {
@@ -234,7 +277,11 @@ impl Reelume {
             return;
         }
         let media = self.media();
-        if let Err(e) = reelume_native::render::validate_export(&self.project, &media) {
+        let range = self.project.work_range().filter(|_| self.export_work_range);
+        let (start, end) = range.unwrap_or((0, self.project.end()));
+        if let Err(e) =
+            reelume_native::render::validate_export_range(&self.project, &media, start, end)
+        {
             self.fail(e);
             return;
         }
@@ -252,11 +299,12 @@ impl Reelume {
             self.fail("此位置已有未完成的匯出工作，請選擇其他檔名");
             return;
         }
-        match reelume_native::jobs::Job::new(
+        match reelume_native::jobs::Job::new_range(
             self.project.clone(),
             media,
             self.export_settings.clone(),
             path,
+            range,
         ) {
             Ok(job) => {
                 if let Some(w) = &self.workspace {

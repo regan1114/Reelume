@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 pub type Result<T> = std::result::Result<T, String>;
 pub type Extra = BTreeMap<String, Value>;
+pub const MAX_NAME_LENGTH: usize = 120;
 fn one() -> f64 {
     1.0
 }
@@ -102,8 +103,8 @@ impl Project {
         if ![24, 25, 30, 50, 60].contains(&self.fps) {
             return Err("不支援的影格率".into());
         }
-        if self.name.trim().is_empty() || self.name.chars().count() > 120 {
-            return Err("專案名稱需為 1–120 字".into());
+        if self.name.trim().is_empty() || self.name.chars().count() > MAX_NAME_LENGTH {
+            return Err(format!("專案名稱需為 1–{MAX_NAME_LENGTH} 字"));
         }
         if [self.width, self.height]
             .iter()
@@ -159,6 +160,8 @@ impl Project {
                 ("contrast", 0.1, 3.0),
                 ("saturation", 0.0, 3.0),
                 ("blur", 0.0, 20.0),
+                ("audioFadeIn", 0.0, 86400.0 * self.fps as f64),
+                ("audioFadeOut", 0.0, 86400.0 * self.fps as f64),
             ] {
                 if let Some(v) = c.extra.get(key) {
                     if v.as_f64()
@@ -174,6 +177,7 @@ impl Project {
             {
                 return Err("文字內容過長或格式錯誤".into());
             }
+            crate::volume::read(c)?;
             if let Some(keys) = c.extra.get("keyframes") {
                 let keys = keys.as_array().ok_or("關鍵影格格式錯誤")?;
                 if keys.len() > 300 {
@@ -209,6 +213,13 @@ impl Project {
             }
         }
         Ok(())
+    }
+    pub fn work_range(&self) -> Option<(u64, u64)> {
+        let r = self.extra.get("workRange")?;
+        let end = self.end();
+        let start = r.get(0)?.as_u64()?;
+        let stop = r.get(1)?.as_u64()?.min(end);
+        (start < stop).then_some((start, stop))
     }
     pub fn end(&self) -> u64 {
         self.clips

@@ -7,6 +7,13 @@ use reelume_native::{editing, project::Clip};
 use serde_json::json;
 
 use uuid::Uuid;
+pub(crate) struct AudioFadeDrag {
+    id: Uuid,
+    key: &'static str,
+    origin_x: f32,
+    original: f64,
+    frames: u64,
+}
 fn timecode(frame: u64, fps: u32) -> String {
     let fps = fps as u64;
     format!(
@@ -26,48 +33,6 @@ fn color(s: &str, fallback: Color32) -> Color32 {
         .unwrap_or(fallback)
 }
 impl Reelume {
-    fn media_actions(&mut self, ui: &mut egui::Ui, m: &reelume_native::storage::MediaRecord) {
-        if ui
-            .add_enabled(!self.busy, egui::Button::new("重新連結素材…"))
-            .clicked()
-        {
-            self.relink(m.id);
-            ui.close();
-        }
-        if m.kind == "video"
-            && ui
-                .add_enabled(!self.busy, egui::Button::new("建立 540p 代理檔"))
-                .clicked()
-        {
-            self.create_proxy(m.clone());
-            ui.close();
-        }
-        if m.has_audio
-            && ui
-                .add_enabled(!self.busy, egui::Button::new("分離人聲"))
-                .clicked()
-        {
-            self.start_vocals(m.id);
-            ui.close();
-        }
-        ui.separator();
-        if ui.button("從專案移除素材與相關片段").clicked() {
-            let id = m.id;
-            self.edit(|p| {
-                if p.clips.iter().any(|c| {
-                    c.media_id == Some(id)
-                        && p.tracks.iter().any(|t| t.id == c.track_id && t.locked)
-                }) {
-                    return Err("素材仍被鎖定軌道使用，請先解鎖".into());
-                }
-                p.media_ids.retain(|m| *m != id);
-                p.clips.retain(|c| c.media_id != Some(id));
-                p.logo_media_ids.retain(|m| *m != id);
-                Ok(())
-            });
-            ui.close();
-        }
-    }
     pub(crate) fn selected_ids(&self) -> Vec<Uuid> {
         let mut ids = self.selection.clone();
         if let Some(id) = self.selected {
@@ -113,6 +78,41 @@ impl Reelume {
         let at = self.frame;
         self.edit(|p| reelume_native::selection::split(p, &ids, at).map(|_| ()));
     }
+    fn mark_range(&mut self, incoming: bool) {
+        let end = self.project.end();
+        if end == 0 {
+            return;
+        }
+        let (start, stop) = self.project.work_range().unwrap_or((0, end));
+        let range = if incoming {
+            let at = self.frame.min(end - 1);
+            (at, if stop > at { stop } else { end })
+        } else {
+            let at = self.frame.saturating_add(1).min(end);
+            (if start < at { start } else { 0 }, at)
+        };
+        self.edit(|p| {
+            p.extra.insert("workRange".into(), json!(range));
+            Ok(())
+        });
+    }
+    fn jump_to_cut(&mut self, forward: bool) {
+        let boundaries = self
+            .project
+            .clips
+            .iter()
+            .flat_map(|c| [c.start, c.start + c.duration]);
+        let next = if forward {
+            boundaries.filter(|&f| f > self.frame).min()
+        } else {
+            boundaries.filter(|&f| f < self.frame).max().or(Some(0))
+        };
+        if let Some(frame) = next {
+            self.stop_playback();
+            self.frame = frame;
+            self.timeline_focus = Some((frame, frame));
+        }
+    }
     fn remove_selected(&mut self) {
         let ids = self.selected_ids();
         self.edit(|p| reelume_native::selection::remove(p, &ids));
@@ -135,7 +135,11 @@ impl Reelume {
             self.preview_ui(root);
             return;
         }
-        if !ctx.egui_wants_keyboard_input() {
+        if self.project_name.is_none()
+            && self.media_to_remove.is_none()
+            && self.relink_scan.is_none()
+            && !ctx.egui_wants_keyboard_input()
+        {
             if self.selected.is_none() {
                 if let Some(id) = self.selected_marker.clone() {
                     let modifiers = ctx.input(|i| i.modifiers);
@@ -201,6 +205,22 @@ impl Reelume {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.drag_origin = None;
                 self.trim_origin = None;
+                self.audio_fade_drag = None;
+            }
+            if ctx.input(|i| i.modifiers.is_none()) {
+                for (key, incoming) in [(egui::Key::I, true), (egui::Key::O, false)] {
+                    if ctx.input(|i| i.key_pressed(key)) {
+                        self.mark_range(incoming);
+                    }
+                }
+                for (key, forward) in [
+                    (egui::Key::OpenBracket, false),
+                    (egui::Key::CloseBracket, true),
+                ] {
+                    if ctx.input(|i| i.key_pressed(key)) {
+                        self.jump_to_cut(forward);
+                    }
+                }
             }
             if !command && ctx.input(|i| i.key_pressed(egui::Key::M)) {
                 let frame = self.frame;
@@ -247,16 +267,14 @@ impl Reelume {
                 }
             }
         }
-        egui::Panel::top("editor-header").exact_size(64.0).frame(egui::Frame::new().fill(LOW).inner_margin(egui::Margin::symmetric(22,12))).show(root,|ui|{ui.horizontal(|ui|{
-            ui.add_space(70.0);self.brand(ui);ui.add_space(8.0);if ui.small_button(concat!("v", env!("CARGO_PKG_VERSION"))).clicked(){self.info=Some(format!("Reelume {}\n程式位置：{}",env!("CARGO_PKG_VERSION"),std::env::current_exe().map(|p|p.display().to_string()).unwrap_or_default()));}ui.separator();
-            if self.icons.button(ui,"Home","返回專案首頁",!self.busy).clicked()&&(!self.dirty||self.save()){self.leave_editor();}
-            if ui.add_sized([(ui.available_width() - 400.0).clamp(90.0, 220.0), 30.0], egui::Button::image_and_text(self.icons.image("Pencil", 14.0, MUTED), &self.project.name).truncate()).on_hover_text(format!("{}\n重新命名專案", self.project.name)).clicked() { self.rename=Some((self.project.id,self.project.name.clone())); }theme::text(ui,if self.dirty{"正在儲存…"}else{"✓ 已儲存至本機"},10.0,MUTED);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-                if ui.add_enabled((!self.busy || self.export_cancel.is_some()) && self.project.end()>0,egui::Button::new(egui::RichText::new(if self.export_cancel.is_some() { "匯出進度  ↗" } else { "匯出影片  ↗" }).color(BG)).fill(ACCENT).stroke(Stroke::NONE).min_size(vec2(116.0,36.0))).clicked() { self.export_open=true; }
-                if self.icons.button(ui,"Keyboard","快捷鍵",true).clicked(){self.info=Some("播放／暫停：Space\n分割片段：⌘ B\n復原／重做：⌘ Z／⌘ Shift Z\n儲存專案：⌘ S\n逐格移動：←／→\n移動一秒：Shift ←／→\n刪除片段：Delete".into());}
-                if self.icons.button(ui,"Redo2","重做",!self.redo.is_empty()).clicked(){self.history(true)}if self.icons.button(ui,"Undo2","復原",!self.undo.is_empty()).clicked(){self.history(false)}
-            });
-        });});
+        egui::Panel::top("editor-header")
+            .exact_size(64.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(LOW)
+                    .inner_margin(egui::Margin::symmetric(22, 12)),
+            )
+            .show(root, |ui| self.editor_header(ui));
         egui::Panel::bottom("timeline")
             .default_size(300.0)
             .min_size(190.0)
@@ -360,8 +378,114 @@ impl Reelume {
             .frame(egui::Frame::new().fill(LOW).inner_margin(0))
             .show(root, |ui| self.preview_ui(ui));
     }
+    fn editor_header(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.add_space(70.0);
+            self.brand(ui);
+            if ui
+                .small_button(concat!("v", env!("CARGO_PKG_VERSION")))
+                .clicked()
+            {
+                self.info = Some(format!(
+                    "Reelume {}\n程式位置：{}",
+                    env!("CARGO_PKG_VERSION"),
+                    std::env::current_exe()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default()
+                ));
+            }
+            ui.separator();
+            if self
+                .icons
+                .button(ui, "Home", "返回專案首頁", !self.busy)
+                .clicked()
+                && (!self.dirty || self.save())
+            {
+                self.leave_editor();
+            }
+            let width = (ui.available_width() - 390.0).clamp(100.0, 238.0);
+            let name_rect =
+                Rect::from_min_size(ui.available_rect_before_wrap().min, vec2(width, 34.0));
+            let rename = ui
+                .scope_builder(egui::UiBuilder::new().max_rect(name_rect), |ui| {
+                    ui.add(
+                        egui::Button::new((
+                            egui::RichText::new(&self.project.name).font(bold(13.0)),
+                            self.icons.image("Pencil", 14.0, MUTED),
+                        ))
+                        .gap(8.0)
+                        .truncate()
+                        .frame_when_inactive(false)
+                        .min_size(vec2(0.0, 34.0)),
+                    )
+                })
+                .inner;
+            if rename
+                .on_hover_text(format!("重新命名專案\n{}", self.project.name))
+                .clicked()
+            {
+                self.name_existing_project(self.project.id, self.project.name.clone());
+            }
+            ui.add(self.icons.image(
+                if self.dirty { "History" } else { "Check" },
+                13.0,
+                if self.dirty { MUTED } else { ACCENT },
+            ))
+            .on_hover_text(if self.dirty {
+                "正在儲存…"
+            } else {
+                "已儲存至本機"
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let label = if self.export_cancel.is_some() {
+                    "匯出進度  ↗"
+                } else {
+                    "匯出影片  ↗"
+                };
+                if ui
+                    .add_enabled(
+                        (!self.busy || self.export_cancel.is_some()) && self.project.end() > 0,
+                        theme::primary_button(label).min_size(vec2(116.0, 36.0)),
+                    )
+                    .clicked()
+                {
+                    self.export_open = true;
+                }
+                if self.icons.button(ui, "Keyboard", "快捷鍵", true).clicked() {
+                    self.info = Some(
+                        concat!(
+                            "播放／暫停：Space\n",
+                            "分割片段：⌘ B\n",
+                            "復原／重做：⌘ Z／⌘ Shift Z\n",
+                            "儲存專案：⌘ S\n",
+                            "設入點／出點：I／O（含出點該格）\n",
+                            "上一個／下一個剪接點：[／]\n",
+                            "逐格移動：←／→\n",
+                            "移動一秒：Shift ←／→\n",
+                            "刪除片段：Delete",
+                        )
+                        .into(),
+                    );
+                }
+                if self
+                    .icons
+                    .button(ui, "Redo2", "重做", !self.redo.is_empty())
+                    .clicked()
+                {
+                    self.history(true);
+                }
+                if self
+                    .icons
+                    .button(ui, "Undo2", "復原", !self.undo.is_empty())
+                    .clicked()
+                {
+                    self.history(false);
+                }
+            });
+        });
+    }
     fn toggle_play(&mut self) {
-        if self.playing {
+        if self.playing || self.play_requested {
             self.stop_playback();
         } else {
             self.start_playback();
@@ -369,367 +493,24 @@ impl Reelume {
     }
     fn library_ui(&mut self, ui: &mut egui::Ui) {
         theme::header(ui, self.tab.title());
-        let bottom = ui.max_rect().bottom() - 46.0;
-        let scroll_height = (ui.available_height() - 47.0).max(50.0);
+        let footer_height = if self.tab == Tab::Media { 34.0 } else { 46.0 };
+        let bottom = ui.max_rect().bottom() - footer_height;
+        let scroll_height = (ui.available_height() - footer_height - 1.0).max(50.0);
+        let mut media_count = 0;
         egui::ScrollArea::vertical()
             .max_height(scroll_height)
             .show(ui, |ui| {
-                egui::Frame::new().inner_margin(16).show(ui, |ui| {
-                    ui.set_width((self.library_width - 32.0).max(180.0));
+                let (side_margin, vertical_margin) = match self.tab {
+                    Tab::Media => (12, 8),
+                    Tab::Captions => (8, 16),
+                    _ => (16, 16),
+                };
+                let frame = egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(side_margin, vertical_margin));
+                frame.show(ui, |ui| {
+                    ui.set_width((self.library_width - 2.0 * f32::from(side_margin)).max(180.0));
                     match self.tab {
-                        Tab::Media => {
-                            ui.add_enabled_ui(!self.busy, |ui| {
-                                if ui
-                                    .add_sized(
-                                        [ui.available_width(), 44.0],
-                                        egui::Button::new(
-                                            egui::RichText::new("＋  匯入媒體")
-                                                .color(ACCENT)
-                                                .font(bold(13.0)),
-                                        )
-                                        .fill(SELECTED)
-                                        .stroke(Stroke::new(1.0, ACCENT.gamma_multiply(0.25))),
-                                    )
-                                    .clicked()
-                                {
-                                    self.choose_media(false);
-                                }
-                            });
-                            theme::text(ui, "支援影片、圖片、音訊，也可直接拖入", 10.0, MUTED);
-                            if let Some(rec) = &self.recording {
-                                ui.label(format!(
-                                    "● 錄音中 {:.1} 秒",
-                                    rec.started.elapsed().as_secs_f64()
-                                ));
-                                ui.horizontal(|ui| {
-                                    if ui.button("停止並儲存").clicked() {
-                                        if let Some(rec) = self.recording.take() {
-                                            let tx = self.tx.clone();
-                                            let project = self.project.id;
-                                            std::thread::spawn(move || {
-                                                let _ = tx.send(crate::app::Event::Imported(
-                                                    project,
-                                                    vec![rec.finish()],
-                                                    false,
-                                                ));
-                                            });
-                                        }
-                                    }
-                                    if ui.button("取消錄音").clicked() {
-                                        self.recording = None;
-                                        self.busy = false;
-                                    }
-                                });
-                            } else if ui
-                                .add_enabled(
-                                    !self.busy,
-                                    egui::Button::image_and_text(
-                                        self.icons.image("Mic", 16.0, MUTED),
-                                        "錄製旁白",
-                                    )
-                                    .min_size(vec2(ui.available_width(), 34.0)),
-                                )
-                                .clicked()
-                            {
-                                self.stop_playback();
-                                if let Some(w) = &self.workspace {
-                                    match reelume_native::recording::Recording::start(&w.root) {
-                                        Ok(rec) => {
-                                            self.recording = Some(rec);
-                                            self.busy = true;
-                                        }
-                                        Err(e) => self.fail(e),
-                                    }
-                                }
-                            }
-                            ui.add_space(8.0);
-                            ui.horizontal(|ui| {
-                                ui.add_sized(
-                                    [ui.available_width() - 38.0, 36.0],
-                                    egui::TextEdit::singleline(&mut self.media_search)
-                                        .hint_text("搜尋檔案名稱…"),
-                                );
-                                if ui
-                                    .add_enabled(
-                                        !self.media_search.is_empty(),
-                                        egui::Button::new("×").min_size(vec2(30.0, 36.0)),
-                                    )
-                                    .on_hover_text("清除搜尋")
-                                    .clicked()
-                                {
-                                    self.media_search.clear();
-                                }
-                            });
-                            let media = self.media();
-                            ui.horizontal_wrapped(|ui| {
-                                for (id, label) in [
-                                    ("all", "全部"),
-                                    ("video", "影片"),
-                                    ("image", "圖片"),
-                                    ("audio", "音訊"),
-                                ] {
-                                    let count = media
-                                        .iter()
-                                        .filter(|m| id == "all" || m.kind == id)
-                                        .count();
-                                    if ui
-                                        .selectable_label(
-                                            self.filter == id,
-                                            format!("{label} {count}"),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.filter = id.into();
-                                    }
-                                }
-                            });
-                            let query = self.media_search.trim().to_lowercase();
-                            let items = media
-                                .iter()
-                                .filter(|m| {
-                                    (self.filter == "all" || self.filter == m.kind)
-                                        && m.name.to_lowercase().contains(&query)
-                                })
-                                .collect::<Vec<_>>();
-                            theme::text(
-                                ui,
-                                format!("{} 個素材 · 可拖曳至時間軸", items.len()),
-                                10.0,
-                                MUTED,
-                            );
-                            if items.is_empty() {
-                                ui.add_space(26.0);
-                                ui.vertical_centered(|ui| {
-                                    ui.add(self.icons.image("FolderOpen", 30.0, MUTED));
-                                    theme::text(
-                                        ui,
-                                        if media.is_empty() {
-                                            "尚未匯入素材"
-                                        } else {
-                                            "找不到符合的素材"
-                                        },
-                                        13.0,
-                                        TEXT,
-                                    );
-                                    theme::text(
-                                        ui,
-                                        if media.is_empty() {
-                                            "拖入影片、圖片或音訊，開始剪輯"
-                                        } else {
-                                            "試試其他名稱，或清除篩選"
-                                        },
-                                        11.0,
-                                        MUTED,
-                                    );
-                                    if !media.is_empty() && ui.button("顯示全部素材").clicked()
-                                    {
-                                        self.media_search.clear();
-                                        self.filter = "all".into();
-                                    }
-                                });
-                            }
-                            let columns = if ui.available_width() >= 300.0 { 2 } else { 1 };
-                            let gap = ui.spacing().item_spacing.x;
-                            let card_width = (ui.available_width() - gap * (columns - 1) as f32)
-                                / columns as f32;
-                            for row in items.chunks(columns) {
-                                ui.horizontal_top(|ui| {
-                                    for m in row {
-                                        ui.push_id(m.id, |ui| {
-                                            egui::Frame::new()
-                                                .fill(LOW)
-                                                .stroke(Stroke::new(1.0, BORDER))
-                                                .corner_radius(8)
-                                                .inner_margin(10)
-                                                .show(ui, |ui| {
-                                                    ui.with_layout(
-                                                        egui::Layout::top_down(egui::Align::Min),
-                                                        |ui| {
-                                                            let width =
-                                                                (card_width - 22.0).max(80.0);
-                                                            ui.set_width(width);
-                                                            let (r, response) = ui
-                                                                .allocate_exact_size(
-                                                                    vec2(width, width * 9.0 / 16.0),
-                                                                    Sense::click_and_drag(),
-                                                                );
-                                                            ui.painter().rect_filled(
-                                                                r,
-                                                                5.0,
-                                                                Color32::from_gray(33),
-                                                            );
-                                                            if ui.is_rect_visible(r) {
-                                                                let key = format!("thumb:{}", m.id);
-                                                                if let Some(tex) =
-                                                                    self.textures.get(&key)
-                                                                {
-                                                                    let size = tex.size_vec2();
-                                                                    let scale = (r.width()
-                                                                        / size.x)
-                                                                        .min(r.height() / size.y);
-                                                                    let fitted =
-                                                                        Rect::from_center_size(
-                                                                            r.center(),
-                                                                            size * scale,
-                                                                        );
-                                                                    ui.painter().image(
-                                                                        tex.id(),
-                                                                        fitted,
-                                                                        Rect::from_min_max(
-                                                                            pos2(0.0, 0.0),
-                                                                            pos2(1.0, 1.0),
-                                                                        ),
-                                                                        Color32::WHITE,
-                                                                    );
-                                                                } else {
-                                                                    self.icons.paint(
-                                                                        ui.painter(),
-                                                                        if m.kind == "audio" {
-                                                                            "Music2"
-                                                                        } else {
-                                                                            "Film"
-                                                                        },
-                                                                        Rect::from_center_size(
-                                                                            r.center(),
-                                                                            vec2(30.0, 30.0),
-                                                                        ),
-                                                                        MUTED,
-                                                                    );
-                                                                    if m.kind != "audio" {
-                                                                        self.request_frame(
-                                                                            (*m).clone(),
-                                                                            key,
-                                                                            0.0,
-                                                                        );
-                                                                    }
-                                                                }
-                                                                let kind = match m.kind.as_str() {
-                                                                    "video" => "影片",
-                                                                    "audio" => "音訊",
-                                                                    _ => "圖片",
-                                                                };
-                                                                let badge = Rect::from_min_size(
-                                                                    r.min + vec2(6.0, 6.0),
-                                                                    vec2(38.0, 22.0),
-                                                                );
-                                                                ui.painter().rect_filled(
-                                                                    badge,
-                                                                    4.0,
-                                                                    Color32::from_black_alpha(190),
-                                                                );
-                                                                ui.painter().text(
-                                                                    badge.center(),
-                                                                    Align2::CENTER_CENTER,
-                                                                    kind,
-                                                                    FontId::proportional(10.0),
-                                                                    TEXT,
-                                                                );
-                                                                if m.kind != "image" {
-                                                                    let seconds =
-                                                                        m.duration.max(0.0).round()
-                                                                            as u64;
-                                                                    let badge = Rect::from_min_size(
-                                                                        r.right_bottom()
-                                                                            - vec2(60.0, 28.0),
-                                                                        vec2(54.0, 22.0),
-                                                                    );
-                                                                    ui.painter().rect_filled(
-                                                                        badge,
-                                                                        4.0,
-                                                                        Color32::from_black_alpha(
-                                                                            190,
-                                                                        ),
-                                                                    );
-                                                                    ui.painter().text(
-                                                                        badge.center(),
-                                                                        Align2::CENTER_CENTER,
-                                                                        format!(
-                                                                            "{:02}:{:02}",
-                                                                            seconds / 60,
-                                                                            seconds % 60
-                                                                        ),
-                                                                        FontId::proportional(10.0),
-                                                                        TEXT,
-                                                                    );
-                                                                }
-                                                            }
-                                                            response.dnd_set_drag_payload(m.id);
-                                                            if response.clicked() {
-                                                                self.add_media(m.id, false);
-                                                            }
-                                                            response.context_menu(|ui| {
-                                                                self.media_actions(ui, m)
-                                                            });
-                                                            response.on_hover_text(format!(
-                                                                "{}\n{}\n點擊加入，或拖曳至時間軸",
-                                                                m.name,
-                                                                m.path.display()
-                                                            ));
-                                                            ui.add(
-                                                                egui::Label::new(
-                                                                    egui::RichText::new(&m.name)
-                                                                        .font(bold(12.0)),
-                                                                )
-                                                                .truncate(),
-                                                            )
-                                                            .on_hover_text(&m.name);
-                                                            let used = self
-                                                                .project
-                                                                .clips
-                                                                .iter()
-                                                                .filter(|c| {
-                                                                    c.media_id == Some(m.id)
-                                                                })
-                                                                .count();
-                                                            ui.horizontal(|ui| {
-                                                                let detail = if m.kind == "audio" {
-                                                                    "音訊素材".into()
-                                                                } else {
-                                                                    format!(
-                                                                        "{} × {}",
-                                                                        m.width, m.height
-                                                                    )
-                                                                };
-                                                                theme::text(
-                                                                    ui, detail, 10.0, MUTED,
-                                                                );
-                                                                if used > 0 {
-                                                                    theme::text(
-                                                                        ui,
-                                                                        format!("已加入 {used}"),
-                                                                        10.0,
-                                                                        Color32::from_rgb(
-                                                                            154, 205, 177,
-                                                                        ),
-                                                                    );
-                                                                }
-                                                            });
-                                                            ui.horizontal(|ui| {
-                                                                if ui
-                                                                    .add_sized(
-                                                                        [width - 46.0, 44.0],
-                                                                        egui::Button::new(
-                                                                            "＋ 加入",
-                                                                        ),
-                                                                    )
-                                                                    .clicked()
-                                                                {
-                                                                    self.add_media(m.id, false);
-                                                                }
-                                                                ui.menu_button("⋯", |ui| {
-                                                                    self.media_actions(ui, m)
-                                                                })
-                                                                .response
-                                                                .on_hover_text("更多操作");
-                                                            });
-                                                        },
-                                                    );
-                                                });
-                                        });
-                                    }
-                                });
-                            }
-                        }
+                        Tab::Media => media_count = self.media_library(ui),
                         Tab::Logo => self.logo_library(ui),
                         Tab::Text => {
                             if theme::primary(ui, "＋  新增文字").clicked() {
@@ -828,7 +609,7 @@ impl Reelume {
                                     }
                                 }
                             });
-                            self.caption_library(ui);
+                            self.caption_exchange_menu(ui);
 
                             ui.separator();
                             egui::CollapsingHeader::new("自動辨識與原稿對齊")
@@ -1073,7 +854,7 @@ impl Reelume {
             });
         let rect = Rect::from_min_size(
             pos2(ui.max_rect().left(), bottom),
-            vec2(ui.available_width(), 46.0),
+            vec2(ui.available_width(), footer_height),
         );
         ui.painter().line_segment(
             [rect.left_top(), rect.right_top()],
@@ -1085,7 +866,9 @@ impl Reelume {
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
             |ui| {
                 ui.add_space(12.0);
-                if ui
+                if self.tab == Tab::Media {
+                    self.media_footer(ui, media_count);
+                } else if ui
                     .add(
                         egui::Button::image_and_text(
                             self.icons.image("Film", 16.0, MUTED),
@@ -1547,6 +1330,9 @@ impl Reelume {
                         .iter()
                         .any(|t| t.id == c.track_id && t.locked);
                     ui.label(egui::RichText::new(&c.name).font(bold(13.0)));
+                    if locked {
+                        theme::text(ui, "軌道已鎖定。點時間軸的鎖頭即可編輯。", 11.0, ACCENT);
+                    }
                     let mut changed = false;
                     let mut keep_playback = false;
                     ui.add_enabled_ui(!locked, |ui| {
@@ -2089,75 +1875,17 @@ impl Reelume {
                         }
                         if tab == "audio" {
                             theme::section(ui, "音訊");
-                            ui.menu_button("加入節拍標記", |ui| {
-                                for (spacing, label) in [
-                                    (1, "所有候選拍點"),
-                                    (2, "每 2 個候選拍點"),
-                                    (4, "每 4 個候選拍點"),
-                                ] {
-                                    if ui
-                                        .add_enabled(!self.busy, egui::Button::new(label))
-                                        .clicked()
-                                    {
-                                        self.add_beats(c.clone(), spacing);
-                                        ui.close();
-                                    }
-                                }
-                            });
-                            if ui.small_button("清除此片段節拍").clicked() {
-                                let id = c.id.to_string();
-                                self.edit(|p| {
-                                    if let Some(markers) =
-                                        p.extra.get_mut("markers").and_then(|v| v.as_array_mut())
-                                    {
-                                        markers.retain(|m| m["sourceClipId"] != id);
-                                    }
-                                    Ok(())
-                                });
-                            }
-
-                            let target_id = ui.scope_id().with("loudness-target");
-                            let mut target = ui
-                                .ctx()
-                                .data_mut(|d| d.get_temp::<f64>(target_id))
-                                .unwrap_or(-16.0);
-                            ui.add(egui::Slider::new(&mut target, -30.0..=-9.0).text("目標 LUFS"));
-                            ui.ctx().data_mut(|d| d.insert_temp(target_id, target));
-                            if ui
-                                .add_enabled(!self.busy, egui::Button::new("分析並標準化響度"))
-                                .clicked()
-                            {
-                                self.measure_loudness(c.clone(), target);
-                            }
-                            if let Some(value) = c.extra.get("loudness") {
-                                ui.label(format!(
-                                    "響度增益 {:.1} dB",
-                                    value["gainDb"].as_f64().unwrap_or(0.0)
-                                ));
-                                ui.label(format!(
-                                    "輸入 {:.1} LUFS · 真峰值 {:.1} dBTP",
-                                    value["inputLufs"].as_f64().unwrap_or(0.0),
-                                    value["truePeakDb"].as_f64().unwrap_or(0.0)
-                                ));
-                                if value["peakLimited"].as_bool() == Some(true) {
-                                    ui.label("已限制增益以避免峰值失真");
-                                }
-                                if ui.button("移除響度校正").clicked() {
-                                    c.extra.remove("loudness");
-                                    changed = true;
-                                }
-                            }
-
                             changed |= ui
                                 .add(egui::Slider::new(&mut c.volume, 0.0..=2.0).text("音量"))
                                 .changed();
-                        }
-                        if tab == "audio" {
+                            changed |= self.volume_points_ui(ui,&mut c);
+                            theme::section(ui, "平滑淡入淡出");
+                            theme::text(ui, "拖曳片段上方的圓點，調整淡入／淡出長度", 10.0, MUTED);
                             for (key, label) in
                                 [("audioFadeIn", "聲音淡入"), ("audioFadeOut", "聲音淡出")]
                             {
                                 let mut seconds =
-                                    editing::number(&c, key, 0.0) / self.project.fps as f64;
+                                    editing::audio_fade_frames(&c, key) / self.project.fps as f64;
                                 if ui
                                     .add(
                                         egui::Slider::new(
@@ -2165,6 +1893,7 @@ impl Reelume {
                                             0.0..=c.duration as f64 / self.project.fps as f64,
                                         )
                                         .text(label)
+                                        .step_by(1.0 / self.project.fps as f64)
                                         .suffix(" s"),
                                     )
                                     .changed()
@@ -2185,6 +1914,67 @@ impl Reelume {
                                 c.extra.insert("denoise".into(), json!(denoise));
                                 changed = true;
                             }
+                            egui::CollapsingHeader::new("節拍與響度分析").id_salt(("audio-analysis", c.id)).show(ui, |ui| {
+                                ui.menu_button("加入節拍標記", |ui| {
+                                    for (spacing, label) in [
+                                        (1, "所有候選拍點"),
+                                        (2, "每 2 個候選拍點"),
+                                        (4, "每 4 個候選拍點"),
+                                    ] {
+                                        if ui
+                                            .add_enabled(!self.busy, egui::Button::new(label))
+                                            .clicked()
+                                        {
+                                            self.add_beats(c.clone(), spacing);
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                                if ui.small_button("清除此片段節拍").clicked() {
+                                    let id = c.id.to_string();
+                                    self.edit(|p| {
+                                        if let Some(markers) =
+                                            p.extra.get_mut("markers").and_then(|v| v.as_array_mut())
+                                        {
+                                            markers.retain(|m| m["sourceClipId"] != id);
+                                        }
+                                        Ok(())
+                                    });
+                                }
+
+                                let target_id = ui.scope_id().with("loudness-target");
+                                let mut target = ui
+                                    .ctx()
+                                    .data_mut(|d| d.get_temp::<f64>(target_id))
+                                    .unwrap_or(-16.0);
+                                ui.add(egui::Slider::new(&mut target, -30.0..=-9.0).text("目標 LUFS"));
+                                ui.ctx().data_mut(|d| d.insert_temp(target_id, target));
+                                if ui
+                                    .add_enabled(!self.busy, egui::Button::new("分析並標準化響度"))
+                                    .clicked()
+                                {
+                                    self.measure_loudness(c.clone(), target);
+                                }
+                                if let Some(value) = c.extra.get("loudness") {
+                                    ui.label(format!(
+                                        "響度增益 {:.1} dB",
+                                        value["gainDb"].as_f64().unwrap_or(0.0)
+                                    ));
+                                    ui.label(format!(
+                                        "輸入 {:.1} LUFS · 真峰值 {:.1} dBTP",
+                                        value["inputLufs"].as_f64().unwrap_or(0.0),
+                                        value["truePeakDb"].as_f64().unwrap_or(0.0)
+                                    ));
+                                    if value["peakLimited"].as_bool() == Some(true) {
+                                        ui.label("已限制增益以避免峰值失真");
+                                    }
+                                    if ui.button("移除響度校正").clicked() {
+                                        c.extra.remove("loudness");
+                                        changed = true;
+                                    }
+                                }
+
+                            });
                         }
                         ui.separator();
                         if ui.button("分割片段").clicked() {
@@ -2364,10 +2154,323 @@ impl Reelume {
             });
         });
     }
+    fn volume_points_ui(&mut self, ui: &mut egui::Ui, c: &mut Clip) -> bool {
+        use reelume_native::volume;
+        let mut points = volume::read(c).unwrap_or_default();
+        let mut changed = false;
+        egui::CollapsingHeader::new(format!("音量關鍵影格（{}）", points.len()))
+            .id_salt(("volume-points", c.id))
+            .show(ui, |ui| {
+                let fps = self.project.fps;
+                let inside = (c.start..c.start + c.duration).contains(&self.frame);
+                let t = volume::source_time(c, self.frame.saturating_sub(c.start) as f64, fps);
+                let frame_of =
+                    |time: f64| ((time - c.source_in) * fps as f64 / c.speed).round() as i64;
+                let current = points
+                    .iter()
+                    .position(|p| frame_of(p.0) == self.frame.saturating_sub(c.start) as i64);
+                ui.label("將播放頭移到片段內，設定該格的相對音量。");
+                ui.add_enabled_ui(inside, |ui| {
+                    let mut percent = volume::gain(&points, t) * 100.0;
+                    let can_add = current.is_some() || points.len() < volume::MAX_POINTS;
+                    let slider = ui.add_enabled(
+                        can_add,
+                        egui::Slider::new(&mut percent, 0.0..=100.0).suffix("%"),
+                    );
+                    let add = ui
+                        .add_enabled(
+                            current.is_none() && can_add,
+                            egui::Button::new("在播放頭加入控制點"),
+                        )
+                        .clicked();
+                    if slider.changed() || add {
+                        if let Some(i) = current {
+                            points[i].1 = percent / 100.0;
+                        } else {
+                            points.push((t, percent / 100.0));
+                            points.sort_by(|a, b| a.0.total_cmp(&b.0));
+                        }
+                        changed = true;
+                    } else if let Some(i) = current
+                        && ui.small_button("移除此控制點").clicked()
+                    {
+                        points.remove(i);
+                        changed = true;
+                    }
+                });
+                egui::ComboBox::from_id_salt(("jump-volume", c.id))
+                    .selected_text("跳到控制點…")
+                    .show_ui(ui, |ui| {
+                        for &(time, gain) in &points {
+                            let local = frame_of(time);
+                            if (0..c.duration as i64).contains(&local)
+                                && ui
+                                    .button(format!(
+                                        "{} · {:.0}%",
+                                        timecode(c.start + local as u64, fps),
+                                        gain * 100.0
+                                    ))
+                                    .clicked()
+                            {
+                                self.stop_playback();
+                                self.frame = c.start + local as u64;
+                                self.timeline_focus = Some((self.frame, self.frame));
+                                ui.close();
+                            }
+                        }
+                    });
+                if !points.is_empty() && ui.small_button("清除全部音量控制點").clicked() {
+                    points.clear();
+                    changed = true;
+                }
+            });
+        if changed {
+            volume::save(c, &points);
+        }
+        changed
+    }
+    fn audio_fades_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        clip: &Clip,
+        rect: Rect,
+        px: f32,
+        controls: bool,
+    ) {
+        let mut c = clip.clone();
+        if let Some(drag) = self.audio_fade_drag.as_ref().filter(|d| d.id == c.id) {
+            c.extra.insert(drag.key.into(), json!(drag.frames));
+        }
+        let handles = |c: &Clip| {
+            let left = (rect.left() + editing::audio_fade_frames(c, "audioFadeIn") as f32 * px)
+                .clamp(rect.left() + 10.0, rect.right() - 10.0);
+            let right = (rect.right() - editing::audio_fade_frames(c, "audioFadeOut") as f32 * px)
+                .clamp(rect.left() + 10.0, rect.right() - 10.0);
+            [
+                pos2(left, rect.top() + 7.0),
+                pos2(
+                    right,
+                    if (right - left).abs() < 16.0 {
+                        rect.bottom() - 7.0
+                    } else {
+                        rect.top() + 7.0
+                    },
+                ),
+            ]
+        };
+        let controls = controls && rect.width() >= 36.0;
+        let mut active = [false; 2];
+        if controls {
+            for (i, (key, label)) in [("audioFadeIn", "淡入"), ("audioFadeOut", "淡出")]
+                .into_iter()
+                .enumerate()
+            {
+                let center = handles(&c)[i];
+                let response = ui
+                    .interact(
+                        Rect::from_center_size(center, vec2(14.0, 14.0)),
+                        ui.scope_id().with(("audio-fade", c.id, key)),
+                        Sense::click_and_drag(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+                if response.drag_started() {
+                    self.select_clip(c.id, false);
+                    self.drag_origin = None;
+                    self.trim_origin = None;
+                    self.marquee = None;
+                    self.stop_playback();
+                    self.audio_fade_drag = Some(AudioFadeDrag {
+                        id: c.id,
+                        key,
+                        origin_x: ui
+                            .input(|input| input.pointer.press_origin().map_or(center.x, |p| p.x)),
+                        original: editing::audio_fade_frames(&c, key),
+                        frames: editing::audio_fade_frames(&c, key).round() as u64,
+                    });
+                }
+                if response.dragged() || response.drag_stopped() {
+                    if let Some(drag) = self
+                        .audio_fade_drag
+                        .as_mut()
+                        .filter(|d| d.id == c.id && d.key == key)
+                    {
+                        let x = ui.input(|input| {
+                            input.pointer.latest_pos().map_or(drag.origin_x, |p| p.x)
+                        });
+                        let delta = (x - drag.origin_x) as f64 / px as f64
+                            * if i == 0 { 1.0 } else { -1.0 };
+                        drag.frames = (drag.original + delta)
+                            .round()
+                            .clamp(0.0, c.duration as f64)
+                            as u64;
+                        c.extra.insert(key.into(), json!(drag.frames));
+                    }
+                }
+                let commit = if response.double_clicked() {
+                    self.audio_fade_drag = None;
+                    c.extra.insert(key.into(), json!(0));
+                    true
+                } else if response.drag_stopped() {
+                    self.audio_fade_drag
+                        .take()
+                        .is_some_and(|d| d.id == c.id && d.key == key)
+                } else {
+                    false
+                };
+                if commit
+                    && editing::audio_fade_frames(clip, key) != editing::audio_fade_frames(&c, key)
+                {
+                    let value = c.clone();
+                    let frame = self.frame;
+                    self.edit(|p| editing::patch_clip(p, value, &[], frame));
+                }
+                active[i] = response.hovered() || response.dragged();
+                response.on_hover_text(format!(
+                    "{label} {:.2} 秒\n左右拖曳調整，雙擊關閉",
+                    editing::audio_fade_frames(&c, key) / self.project.fps as f64
+                ));
+            }
+        }
+        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        let volume_points = reelume_native::volume::read(&c).unwrap_or_default();
+        if controls
+            || !volume_points.is_empty()
+            || editing::audio_fade_frames(&c, "audioFadeIn") > 0.0
+            || editing::audio_fade_frames(&c, "audioFadeOut") > 0.0
+        {
+            let visible = rect.intersect(ui.clip_rect());
+            let steps = (visible.width() / 3.0).ceil().clamp(2.0, 1024.0) as usize;
+            let points: Vec<_> = (0..=steps)
+                .map(|i| {
+                    let x = egui::lerp(visible.x_range(), i as f32 / steps as f32);
+                    let local = ((x - rect.left()) / px) as f64;
+                    let gain = (editing::audio_fade_gain(&c, local)
+                        * reelume_native::volume::gain(
+                            &volume_points,
+                            reelume_native::volume::source_time(&c, local, self.project.fps),
+                        )) as f32;
+                    pos2(x, rect.bottom() - 3.0 - gain * (rect.height() - 10.0))
+                })
+                .collect();
+            painter.add(egui::Shape::line(points, Stroke::new(1.5, ACCENT)));
+            if controls {
+                for &(source_time, gain) in &volume_points {
+                    let local = (source_time - c.source_in) * self.project.fps as f64 / c.speed;
+                    if (0.0..c.duration as f64).contains(&local) {
+                        let x = rect.left() + local as f32 * px;
+                        let y = rect.bottom()
+                            - 3.0
+                            - (gain * editing::audio_fade_gain(&c, local)) as f32
+                                * (rect.height() - 10.0);
+                        painter.circle_filled(pos2(x, y), 2.5, ACCENT);
+                    }
+                }
+            }
+        }
+        if controls {
+            for (i, center) in handles(&c).into_iter().enumerate() {
+                painter.circle_filled(center, if active[i] { 5.0 } else { 4.0 }, TEXT);
+                painter.circle_stroke(
+                    center,
+                    if active[i] { 5.0 } else { 4.0 },
+                    Stroke::new(1.0, BG),
+                );
+            }
+        }
+        if let Some(drag) = self.audio_fade_drag.as_ref().filter(|d| d.id == c.id) {
+            let label = if drag.key == "audioFadeIn" {
+                "淡入"
+            } else {
+                "淡出"
+            };
+            painter.rect_filled(
+                rect.shrink(2.0)
+                    .with_max_y(rect.bottom() - 1.0)
+                    .with_min_y(rect.bottom() - 16.0),
+                3.0,
+                PANEL,
+            );
+            painter.text(
+                rect.center_bottom() - vec2(0.0, 3.0),
+                Align2::CENTER_BOTTOM,
+                format!(
+                    "{label} {:.2} 秒",
+                    drag.frames as f64 / self.project.fps as f64
+                ),
+                FontId::proportional(10.0),
+                TEXT,
+            );
+        }
+    }
     fn timeline_ui(&mut self, ui: &mut egui::Ui) {
         ui.allocate_ui(vec2(ui.available_width(), 40.0), |ui| {
             ui.horizontal(|ui| {
                 ui.add_space(14.0);
+                ui.menu_button("區段", |ui| {
+                    for (label, incoming) in [("設入點  I", true), ("設出點（含此格）  O", false)]
+                    {
+                        if ui
+                            .add_enabled(self.project.end() > 0, egui::Button::new(label))
+                            .clicked()
+                        {
+                            self.mark_range(incoming);
+                            ui.close();
+                        }
+                    }
+                    if let Some((start, stop)) = self.project.work_range() {
+                        ui.label(format!(
+                            "{} 至 {} · {:.2} 秒",
+                            timecode(start, self.project.fps),
+                            timecode(stop - 1, self.project.fps),
+                            (stop - start) as f64 / self.project.fps as f64
+                        ));
+                        if ui
+                            .add_enabled(
+                                !self.busy,
+                                egui::Button::new(if self.looping_range {
+                                    "停止循環"
+                                } else {
+                                    "循環播放區段"
+                                }),
+                            )
+                            .clicked()
+                        {
+                            let was_looping = self.looping_range;
+                            self.stop_playback();
+                            if !was_looping {
+                                self.frame = start;
+                                self.looping_range = true;
+                                self.start_playback();
+                                if !self.play_requested {
+                                    self.looping_range = false;
+                                }
+                            }
+                            ui.close();
+                        }
+                        if ui.button("匯出此區段…").clicked() {
+                            self.export_work_range = true;
+                            self.export_open = true;
+                            ui.close();
+                        }
+                        if ui.button("清除入點與出點").clicked() {
+                            self.edit(|p| {
+                                p.extra.remove("workRange");
+                                Ok(())
+                            });
+                            self.export_work_range = false;
+                            ui.close();
+                        }
+                    }
+                });
+                ui.menu_button("定位", |ui| {
+                    for (label, forward) in [("上一個剪接點  [", false), ("下一個剪接點  ]", true)]
+                    {
+                        if ui.button(label).clicked() {
+                            self.jump_to_cut(forward);
+                            ui.close();
+                        }
+                    }
+                });
                 if self
                     .icons
                     .button(ui, "Scissors", "分割（⌘ B）", self.selected.is_some())
@@ -2509,20 +2612,32 @@ impl Reelume {
         let fps = self.project.fps as f32;
         let px = self.zoom / fps;
         let end = self.project.end();
-        let width = (end as f32 * px + 600.0).max(ui.available_width() - 165.0);
+        let header_width = 165.0;
+        let viewport_width = ui.available_width();
+        let project_right = header_width + end as f32 * px;
+        let width = (project_right + 600.0).max(viewport_width);
         let tracks = self.project.tracks.clone();
         let media_by_id: std::collections::HashMap<_, _> =
             self.media().into_iter().map(|m| (m.id, m)).collect();
         let selected: std::collections::HashSet<_> = self.selected_ids().into_iter().collect();
-        egui::ScrollArea::both().max_height(height).show(ui, |ui| {
-            let total = vec2(width + 165.0, 29.0 + tracks.len() as f32 * 43.0);
+        let mut scroll = egui::ScrollArea::both().max_height(height);
+        if self.playing {
+            let playhead = header_width + self.frame as f32 * px;
+            // Leave room for the playhead cap at the end, excluding the blank editing space.
+            let last_offset = (project_right + 4.0 - viewport_width).max(0.0);
+            scroll = scroll.horizontal_scroll_offset(
+                (playhead - viewport_width * 0.5).clamp(0.0, last_offset),
+            );
+        }
+        scroll.show(ui, |ui| {
+            let total = vec2(width, 29.0 + tracks.len() as f32 * 43.0);
             let (r, _) = ui.allocate_exact_size(total, Sense::hover());
             let painter = ui.painter().with_clip_rect(r);
-            let origin = r.min + vec2(165.0, 29.0);
+            let origin = r.min + vec2(header_width, 29.0);
             if let Some((start, end)) = self.timeline_focus.take() {
                 ui.scroll_to_rect(
                     Rect::from_min_max(
-                        pos2(origin.x + start as f32 * px - 165.0, origin.y),
+                        pos2(origin.x + start as f32 * px - header_width, origin.y),
                         pos2(origin.x + end as f32 * px, origin.y + 10.0),
                     ),
                     Some(egui::Align::Min),
@@ -2565,6 +2680,13 @@ impl Reelume {
                 );
             }
             let ruler = Rect::from_min_max(pos2(origin.x, r.top()), pos2(r.right(), origin.y));
+            if let Some((start, stop)) = self.project.work_range() {
+                let band = Rect::from_min_max(
+                    pos2(origin.x + start as f32 * px, ruler.bottom() - 5.0),
+                    pos2(origin.x + stop as f32 * px, ruler.bottom()),
+                );
+                painter.rect_filled(band, 1.0, ACCENT);
+            }
             let seek = ui.interact(ruler, ui.scope_id().with("ruler"), Sense::click_and_drag());
             if seek.clicked() || seek.dragged() {
                 if let Some(p) = seek.interact_pointer_pos() {
@@ -2591,7 +2713,7 @@ impl Reelume {
                     Stroke::new(1.0, BORDER.gamma_multiply(0.6)),
                 );
                 painter.rect_filled(
-                    Rect::from_min_size(pos2(r.left(), y), vec2(165.0, 43.0)),
+                    Rect::from_min_size(pos2(r.left(), y), vec2(header_width, 43.0)),
                     0.0,
                     PANEL,
                 );
@@ -2673,15 +2795,33 @@ impl Reelume {
                     TEXT,
                 );
                 for (j, (icon, label)) in [
-                    (if t.hidden { "EyeOff" } else { "Eye" }, "顯示／隱藏軌道"),
-                    ("Volume2", "靜音軌道"),
+                    (
+                        if t.hidden { "EyeOff" } else { "Eye" },
+                        if t.hidden {
+                            "顯示軌道"
+                        } else {
+                            "隱藏軌道"
+                        },
+                    ),
+                    (
+                        "Volume2",
+                        if t.muted {
+                            "取消軌道靜音"
+                        } else {
+                            "靜音軌道"
+                        },
+                    ),
                     (
                         if t.locked {
                             "LockKeyhole"
                         } else {
                             "UnlockKeyhole"
                         },
-                        "鎖定軌道",
+                        if t.locked {
+                            "解鎖軌道"
+                        } else {
+                            "鎖定軌道"
+                        },
                     ),
                 ]
                 .into_iter()
@@ -2691,9 +2831,15 @@ impl Reelume {
                         pos2(r.left() + 104.0 + j as f32 * 18.0, y + 15.0),
                         vec2(13.0, 13.0),
                     );
-                    self.icons.paint(&painter, icon, rect, MUTED);
+                    let active = [t.hidden, t.muted, t.locked][j];
+                    let hit = rect.expand2(vec2(2.5, 6.0));
+                    if active {
+                        painter.rect_filled(hit, 4.0, SELECTED);
+                    }
+                    self.icons
+                        .paint(&painter, icon, rect, if active { ACCENT } else { MUTED });
                     if ui
-                        .interact(rect, ui.scope_id().with((&t.id, j)), Sense::click())
+                        .interact(hit, ui.scope_id().with((&t.id, j)), Sense::click())
                         .on_hover_text(label)
                         .clicked()
                     {
@@ -2876,6 +3022,20 @@ impl Reelume {
                                 });
                             }
                         }
+                    }
+                    if c.kind == "audio"
+                        || (c.kind == "video"
+                            && c.media_id
+                                .and_then(|id| media_by_id.get(&id))
+                                .is_some_and(|m| m.has_audio))
+                    {
+                        self.audio_fades_ui(
+                            ui,
+                            &c,
+                            rect,
+                            px,
+                            selected.contains(&c.id) && !t.locked,
+                        );
                     }
                     response.context_menu(|ui| {
                         if ui

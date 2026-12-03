@@ -9,8 +9,11 @@ mod export_ui;
 mod font_ui;
 mod home;
 mod logo_ui;
+mod media_ui;
 mod platform;
 mod playback_ui;
+mod project_name_ui;
+mod relink_ui;
 mod texture_cache;
 mod theme;
 fn main() -> eframe::Result {

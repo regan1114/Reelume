@@ -795,7 +795,15 @@ pub fn align_lyrics_with_options(
 }
 
 pub fn audio_signature(p: &Project) -> String {
-    let audible:Vec<_>=p.clips.iter().filter(|c|["audio","video"].contains(&c.kind.as_str()) && c.volume>0.0 && p.tracks.iter().any(|t|t.id==c.track_id&&!t.muted)).map(|c|json!({"id":c.id,"mediaId":c.media_id,"start":c.start,"duration":c.duration,"sourceIn":c.source_in,"speed":c.speed,"volume":c.volume,"fadeIn":c.extra.get("audioFadeIn"),"fadeOut":c.extra.get("audioFadeOut"),"denoise":c.extra.get("denoise"),"loudness":c.extra.get("loudness")})).collect();
+    let audible: Vec<_> = p.clips.iter()
+        .filter(|c| matches!(c.kind.as_str(),"audio" | "video") && c.volume > 0.0 && p.tracks.iter().any(|t| t.id == c.track_id && !t.muted && !t.hidden))
+        .map(|c| {
+            let mut signature = json!({"id":c.id,"mediaId":c.media_id,"start":c.start,"duration":c.duration,"sourceIn":c.source_in,"speed":c.speed,"volume":c.volume,"fadeIn":c.extra.get("audioFadeIn"),"fadeOut":c.extra.get("audioFadeOut"),"denoise":c.extra.get("denoise"),"loudness":c.extra.get("loudness")});
+            if let Some(points) = c.extra.get("volumePoints") {
+                signature["volumePoints"] = points.clone();
+            }
+            signature
+        }).collect();
     json!({"fps":p.fps,"clips":audible}).to_string()
 }
 
